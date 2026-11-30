@@ -212,6 +212,9 @@ export default function AdminOrdersIndex({
     const [togglingAdminItemIds, setTogglingAdminItemIds] = useState<
         Record<number, boolean>
     >({});
+    const [checkingQrisOrderIds, setCheckingQrisOrderIds] = useState<
+        Record<number, boolean>
+    >({});
 
     const [isSubmittingAction, setIsSubmittingAction] = useState(false);
 
@@ -311,6 +314,66 @@ export default function AdminOrdersIndex({
         } finally {
             isSyncingRef.current = false;
             if (isManual) setIsRefreshing(false);
+        }
+    };
+
+    const handleSyncAdminQrisPayment = async (order: Order) => {
+        if (checkingQrisOrderIds[order.id]) return;
+
+        setCheckingQrisOrderIds((prev) => ({ ...prev, [order.id]: true }));
+
+        try {
+            const headers: Record<string, string> = {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            };
+            const metaToken = document
+                .querySelector('meta[name="csrf-token"]')
+                ?.getAttribute('content');
+            if (metaToken) {
+                headers['X-CSRF-TOKEN'] = metaToken;
+            }
+            const xsrfMatch = document.cookie.match(
+                /(?:^|;\s*)XSRF-TOKEN=([^;]+)/,
+            );
+            if (xsrfMatch?.[1]) {
+                try {
+                    headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrfMatch[1]);
+                } catch {}
+            }
+
+            const res = await fetch(`/admin/orders/${order.id}/sync-payment`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers,
+            });
+            const data = await res.json().catch(() => null);
+            const message =
+                typeof data?.message === 'string' && data.message !== ''
+                    ? data.message
+                    : res.ok
+                      ? 'Status QRIS diperiksa.'
+                      : 'Gagal memeriksa status QRIS.';
+
+            if (data?.status === 'paid' || data?.status_type === 'success') {
+                toast.success(message, { duration: 6000 });
+                notifyRealtimeSync('admin-order');
+            } else if (data?.status_type === 'info') {
+                toast.info(message);
+            } else {
+                toast.error(message);
+            }
+
+            await runBackgroundSync(false);
+        } catch {
+            toast.error('Gagal menghubungi server untuk memeriksa status QRIS.');
+        } finally {
+            setCheckingQrisOrderIds((prev) => {
+                if (!prev[order.id]) return prev;
+                const copy = { ...prev };
+                delete copy[order.id];
+                return copy;
+            });
         }
     };
 
@@ -1152,6 +1215,46 @@ export default function AdminOrdersIndex({
                                                 {/* Tombol Aksi (Monitoring & Struk) */}
                                                 <td className="px-4 py-3.5 text-right">
                                                     <div className="flex items-center justify-end gap-1.5">
+                                                        {order.payment_method ===
+                                                            'qris' &&
+                                                            !getOrderPaymentSummary(
+                                                                order,
+                                                            ).isFullyPaid &&
+                                                            order.order_status !==
+                                                                'cancelled' &&
+                                                            order.order_status !==
+                                                                'completed' && (
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    disabled={
+                                                                        !!checkingQrisOrderIds[
+                                                                            order
+                                                                                .id
+                                                                        ]
+                                                                    }
+                                                                    onClick={() =>
+                                                                        void handleSyncAdminQrisPayment(
+                                                                            order,
+                                                                        )
+                                                                    }
+                                                                    className="h-7 cursor-pointer rounded-lg border-amber-300 bg-amber-50 px-2 text-[11px] font-bold text-amber-800 hover:bg-amber-100 disabled:cursor-wait disabled:opacity-65"
+                                                                    title="Cek status pembayaran QRIS langsung ke FCGateway"
+                                                                >
+                                                                    <RefreshCw
+                                                                        className={`mr-1 size-3 ${
+                                                                            checkingQrisOrderIds[
+                                                                                order
+                                                                                    .id
+                                                                            ]
+                                                                                ? 'animate-spin'
+                                                                                : ''
+                                                                        }`}
+                                                                    />
+                                                                    Cek QRIS
+                                                                </Button>
+                                                            )}
+
                                                         {/* Tombol Detail Pesanan */}
                                                         <Button
                                                             size="sm"

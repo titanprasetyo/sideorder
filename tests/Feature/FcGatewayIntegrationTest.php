@@ -520,3 +520,229 @@ test('customer can switch cash <-> qris (cancelling pending midtrans order) and 
     expect(CafeSetting::current()->allow_cash_payment)->toBeFalse()
         ->and(CafeSetting::current()->allow_xendit_payment)->toBeTrue();
 });
+
+test('cashier sync automatically detects and settles paid fcgateway qris orders without webhook (with 404 resilience)', function () {
+    $cashier = User::factory()->create([
+        'name' => 'Kasir AutoSync',
+        'email' => 'kasir.autosync@sideline.test',
+        'role' => 'cashier',
+    ]);
+
+    $createdRefs = [];
+    $createSeq = 0;
+
+    Http::fake([
+        'https://pay.fcs.my.id/api/v1/fc/payments/create' => function (HttpClientRequest $request) use (&$createdRefs, &$createSeq) {
+            $createSeq++;
+            $refId = "FCG-AUTOSYNC-{$createSeq}";
+            $orderId = (string) $request->data()['order_id'];
+            $createdRefs[$createSeq] = $orderId;
+
+            return Http::response([
+                'status' => 'success',
+                'data' => [
+                    'reference_id' => $refId,
+                    'merchant_order_id' => $orderId,
+                    'amount' => $request->data()['amount'],
+                    'admin_fee' => 10,
+                    'net_amount' => $request->data()['amount'] - 10,
+                    'gateway' => 'MIDTRANS',
+                    'payment_url' => "https://pay.fcs.my.id/p/auto{$createSeq}",
+                    'status' => 'PENDING',
+                    'expired_at' => now('Asia/Jakarta')->addMinutes(30)->toIso8601String(),
+                ],
+            ], 201);
+        },
+        // Transaksi #1: lunas di server FCGateway (meski webhook tidak pernah masuk ke localhost)
+        'https://pay.fcs.my.id/api/v1/fc/payments/FCG-AUTOSYNC-1/status' => function () use (&$createdRefs) {
+            return Http::response([
+                'status' => 'success',
+                'data' => [
+                    'reference_id' => 'FCG-AUTOSYNC-1',
+                    'merchant_order_id' => $createdRefs[1],
+                    'amount' => 25000,
+                    'admin_fee' => 10,
+                    'net_amount' => 24990,
+                    'gateway' => 'MIDTRANS',
+                    'payment_method' => 'QRIS',
+                    'status' => 'PAID',
+                    'paid_at' => now('Asia/Jakarta')->toIso8601String(),
+                ],
+            ], 200);
+        },
+        // Transaksi #2: 404 (mis. transaksi lama dari API key/mode sandbox sebelumnya)
+        'https://pay.fcs.my.id/api/v1/fc/payments/FCG-AUTOSYNC-2/status' => function () {
+            return Http::response([
+                'status' => 'error',
+                'message' => 'Transaksi tidak ditemukan.',
+            ], 404);
+        },
+    ]);
+
+    $this->post(route('order.checkout'), [
+        'qr_token' => $this->table->qr_token,
+        'customer_name' => 'Yau LivePaid',
+        'payment_method' => 'qris',
+        'items' => [
+            ['menu_id' => $this->menu->id, 'quantity' => 1, 'selected_option_ids' => []],
+        ],
+    ])->assertRedirect('https://pay.fcs.my.id/p/auto1');
+
+    $this->post(route('order.checkout'), [
+        'qr_token' => $this->table->qr_token,
+        'customer_name' => 'Old Sandbox404',
+        'payment_method' => 'qris',
+        'items' => [
+            ['menu_id' => $this->menu->id, 'quantity' => 1, 'selected_option_ids' => []],
+        ],
+    ])->assertRedirect('https://pay.fcs.my.id/p/auto2');
+
+    $paidOrder = Order::where('customer_name', 'Yau LivePaid')->firstOrFail();
+    $staleOrder = Order::where('customer_name', 'Old Sandbox404')->firstOrFail();
+
+    expect($paidOrder->payment_status)->toBe('unpaid')
+        ->and($paidOrder->order_status)->toBe('pending');
+
+    // Kasir polling /cashier/orders/sync -> tanpa webhook pun pesanan #1 otomatis LUNAS & masuk processing!
+    $syncResponse = $this->actingAs($cashier)
+        ->getJson(route('cashier.orders.sync'))
+        ->assertOk();
+
+    $paidOrder->refresh();
+    $staleOrder->refresh();
+    $paidItem = OrderItem::where('order_id', $paidOrder->id)->firstOrFail();
+
+    expect($paidOrder->payment_status)->toBe('paid')
+        ->and($paidOrder->order_status)->toBe('processing')
+        ->and($paidItem->payment_status)->toBe(OrderItem::PAYMENT_PAID)
+        ->and($paidItem->stock_state)->toBe(OrderItem::STOCK_STATE_CONFIRMED)
+        ->and($staleOrder->payment_status)->toBe('unpaid')
+        ->and($staleOrder->order_status)->toBe('pending');
+
+    $syncedOrderJson = collect($syncResponse->json('orders'))->firstWhere('id', $paidOrder->id);
+    expect($syncedOrderJson['payment_status'])->toBe('paid')
+        ->and($syncedOrderJson['order_status'])->toBe('processing');
+});
+
+test('manual check payment endpoints and artisan sync command settle paid orders including expired recovery', function () {
+    $cashier = User::factory()->create([
+        'name' => 'Kasir ManualCheck',
+        'email' => 'kasir.manualcheck@sideline.test',
+        'role' => 'cashier',
+    ]);
+
+    $createdRefs = [];
+    $seq = 0;
+    $order1Paid = false;
+
+    Http::fake([
+        'https://pay.fcs.my.id/api/v1/fc/payments/create' => function (HttpClientRequest $request) use (&$createdRefs, &$seq) {
+            $seq++;
+            $refId = "FCG-CHECK-{$seq}";
+            $orderId = (string) $request->data()['order_id'];
+            $createdRefs[$seq] = $orderId;
+
+            return Http::response([
+                'status' => 'success',
+                'data' => [
+                    'reference_id' => $refId,
+                    'merchant_order_id' => $orderId,
+                    'amount' => $request->data()['amount'],
+                    'admin_fee' => 10,
+                    'net_amount' => $request->data()['amount'] - 10,
+                    'gateway' => 'MIDTRANS',
+                    'payment_url' => "https://pay.fcs.my.id/p/chk{$seq}",
+                    'status' => 'PENDING',
+                    'expired_at' => now('Asia/Jakarta')->addMinutes(30)->toIso8601String(),
+                ],
+            ], 201);
+        },
+        'https://pay.fcs.my.id/api/v1/fc/payments/FCG-CHECK-1/status' => function () use (&$createdRefs, &$order1Paid) {
+            return Http::response([
+                'status' => 'success',
+                'data' => [
+                    'reference_id' => 'FCG-CHECK-1',
+                    'merchant_order_id' => $createdRefs[1],
+                    'amount' => 25000,
+                    'admin_fee' => 10,
+                    'gateway' => 'MIDTRANS',
+                    'payment_method' => 'QRIS',
+                    'status' => $order1Paid ? 'PAID' : 'PENDING',
+                    'paid_at' => $order1Paid ? now('Asia/Jakarta')->toIso8601String() : null,
+                ],
+            ], 200);
+        },
+        'https://pay.fcs.my.id/api/v1/fc/payments/FCG-CHECK-2/status' => function () use (&$createdRefs) {
+            return Http::response([
+                'status' => 'success',
+                'data' => [
+                    'reference_id' => 'FCG-CHECK-2',
+                    'merchant_order_id' => $createdRefs[2],
+                    'amount' => 25000,
+                    'admin_fee' => 10,
+                    'gateway' => 'MIDTRANS',
+                    'payment_method' => 'QRIS',
+                    'status' => 'PAID',
+                    'paid_at' => now('Asia/Jakarta')->toIso8601String(),
+                ],
+            ], 200);
+        },
+    ]);
+
+    // Order #1: Cek via tombol Kasir saat masih PENDING, lalu saat sudah PAID
+    $this->post(route('order.checkout'), [
+        'qr_token' => $this->table->qr_token,
+        'customer_name' => 'CheckKasir',
+        'payment_method' => 'qris',
+        'items' => [
+            ['menu_id' => $this->menu->id, 'quantity' => 1, 'selected_option_ids' => []],
+        ],
+    ])->assertRedirect();
+
+    $order1 = Order::where('customer_name', 'CheckKasir')->firstOrFail();
+
+    $this->actingAs($cashier)
+        ->postJson(route('cashier.orders.sync-payment', ['order' => $order1->id]))
+        ->assertOk()
+        ->assertJsonPath('status_type', 'info');
+
+    expect($order1->fresh()->payment_status)->toBe('unpaid');
+
+    // Simulasikan customer selesai membayar -> Kasir klik Cek QRIS (bypass throttle 5 dtk)
+    $order1Paid = true;
+
+    $this->actingAs($cashier)
+        ->postJson(route('cashier.orders.sync-payment', ['order' => $order1->id]))
+        ->assertOk()
+        ->assertJsonPath('status_type', 'success');
+
+    expect($order1->fresh()->payment_status)->toBe('paid')
+        ->and($order1->fresh()->order_status)->toBe('processing');
+
+    // Order #2: Sempat tertandai expired lokal, tetapi FCGateway mengonfirmasi PAID -> Customer / Artisan dapat memulihkannya
+    $this->post(route('order.checkout'), [
+        'qr_token' => $this->table->qr_token,
+        'customer_name' => 'LatePaidRecovery',
+        'payment_method' => 'qris',
+        'items' => [
+            ['menu_id' => $this->menu->id, 'quantity' => 1, 'selected_option_ids' => []],
+        ],
+    ])->assertRedirect();
+
+    $order2 = Order::where('customer_name', 'LatePaidRecovery')->firstOrFail();
+    $order2->payments()->update(['status' => 'expired']);
+    $order2->update(['payment_status' => 'failed']);
+
+    $this->postJson(route('order.sync-payment', ['order_number' => $order2->order_number]))
+        ->assertOk()
+        ->assertJsonPath('status', 'paid')
+        ->assertJsonPath('payment_status', 'paid')
+        ->assertJsonPath('order_status', 'processing');
+
+    expect($order2->fresh()->payment_status)->toBe('paid')
+        ->and($order2->fresh()->order_status)->toBe('processing');
+
+    // Verifikasi Artisan command berjalan mulus
+    $this->artisan('payments:sync-fcgateway', ['--force' => true])
+        ->assertSuccessful();
+});

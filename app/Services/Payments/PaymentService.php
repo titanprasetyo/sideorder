@@ -78,6 +78,8 @@ class PaymentService
      *     label: string,
      *     is_configured: bool,
      *     is_webhook_configured: bool,
+     *     is_webhook_public: bool,
+     *     auto_sync_enabled: bool,
      *     is_ready: bool,
      *     mode: string,
      *     supported_channels: list<string>,
@@ -92,6 +94,8 @@ class PaymentService
                 'label' => 'Kasir POS (Tunai)',
                 'is_configured' => false,
                 'is_webhook_configured' => false,
+                'is_webhook_public' => false,
+                'auto_sync_enabled' => false,
                 'is_ready' => false,
                 'mode' => 'manual_only',
                 'supported_channels' => ['CASH'],
@@ -104,6 +108,8 @@ class PaymentService
             'label' => 'FCGateway Midtrans (QRIS)',
             'is_configured' => true,
             'is_webhook_configured' => $this->fcGatewayClient->isWebhookSecretConfigured(),
+            'is_webhook_public' => $this->fcGatewayClient->isWebhookPubliclyReachable(),
+            'auto_sync_enabled' => true,
             'is_ready' => true,
             'mode' => strtolower($this->fcGatewayClient->upstreamGateway()),
             'supported_channels' => [$this->fcGatewayClient->paymentMethod(), 'CASH'],
@@ -704,7 +710,7 @@ class PaymentService
      * Kedaluwarsakan secara lokal transaksi pending non-tunai yang melewati `expired_at`
      * dan kembalikan stok menu terbatas yang masih berstatus reserved.
      */
-    public function expireOverduePendingPayments(?Order $targetOrder = null): bool
+    public function expireOverduePendingPayments(?Order $targetOrder = null, bool $excludeFcGateway = false): bool
     {
         $now = now('Asia/Jakarta');
 
@@ -716,6 +722,10 @@ class PaymentService
                 $q->where('gateway', '!=', 'manual')
                     ->orWhereIn('method', ['qris', 'transfer']);
             });
+
+        if ($excludeFcGateway) {
+            $query->where('gateway', '!=', 'fcgateway');
+        }
 
         if ($targetOrder !== null) {
             $query->where('order_id', $targetOrder->id);
@@ -783,7 +793,328 @@ class PaymentService
     }
 
     /**
-     * Sinkronisasi status kedaluwarsa lokal serta fallback cek status ke FCGateway untuk pesanan terkait.
+     * Sinkronisasi massal status transaksi FCGateway yang masih berstatus `pending`
+     * secara paralel (HTTP pool) dengan throttle pintar agar polling Kasir/Admin tetap cepat
+     * sekaligus otomatis mendeteksi pembayaran meskipun webhook belum terjangkau (mis. lokal/tanpa ngrok).
+     *
+     * @return array{
+     *     checked: int,
+     *     settled: int,
+     *     expired: int,
+     *     failed: int,
+     *     pending: int,
+     *     errors: int,
+     *     skipped_throttle: bool
+     * }
+     */
+    public function syncPendingFcGatewayPayments(bool $force = false, int $maxBatch = 8): array
+    {
+        $summary = [
+            'checked' => 0,
+            'settled' => 0,
+            'expired' => 0,
+            'failed' => 0,
+            'pending' => 0,
+            'errors' => 0,
+            'skipped_throttle' => false,
+        ];
+
+        if (! $this->isFcGatewayConfigured()) {
+            $this->expireOverduePendingPayments();
+
+            return $summary;
+        }
+
+        if (! $force && ! Cache::add('fcgateway_batch_sync_cooldown', true, now()->addSeconds(4))) {
+            $this->expireOverduePendingPayments(null, true);
+            $summary['skipped_throttle'] = true;
+
+            return $summary;
+        }
+
+        $lockAcquired = Cache::add('fcgateway_batch_sync_lock', true, now()->addSeconds(15));
+        if (! $lockAcquired && ! $force) {
+            $this->expireOverduePendingPayments(null, true);
+            $summary['skipped_throttle'] = true;
+
+            return $summary;
+        }
+
+        try {
+            $batchLimit = $force ? max(1, $maxBatch) : max(1, min($maxBatch, 10));
+
+            /** @var \Illuminate\Database\Eloquent\Collection<int, Payment> $candidates */
+            $candidates = Payment::query()
+                ->with(['order.payments', 'order.items'])
+                ->where('gateway', 'fcgateway')
+                ->where('status', 'pending')
+                ->whereHas('order', function ($q): void {
+                    $q->where('order_status', '!=', 'cancelled');
+                })
+                ->orderByDesc('id')
+                ->limit(max(25, $batchLimit * 4))
+                ->get();
+
+            /** @var list<Payment> $duePayments */
+            $duePayments = [];
+            /** @var array<int, string> $lookupMap */
+            $lookupMap = [];
+
+            foreach ($candidates as $candidate) {
+                $order = $candidate->order;
+                if (
+                    $order->payment_status === 'paid'
+                    && $order->getUnpaidBalance() <= 0.01
+                    && ! $order->hasUnpaidActiveItems()
+                ) {
+                    continue;
+                }
+
+                $pollCacheKey = "fcgateway_status_poll:{$candidate->id}";
+                if (! $force && Cache::has($pollCacheKey)) {
+                    continue;
+                }
+
+                $lookupId = trim((string) ($candidate->gateway_transaction_id ?: $candidate->payment_reference));
+                if ($lookupId === '') {
+                    continue;
+                }
+
+                $duePayments[] = $candidate;
+                $lookupMap[$candidate->id] = $lookupId;
+
+                if (count($duePayments) >= $batchLimit) {
+                    break;
+                }
+            }
+
+            if ($lookupMap !== []) {
+                $responses = $this->fcGatewayClient->getPaymentStatusesBatch($lookupMap, $force ? null : 5);
+
+                foreach ($duePayments as $payment) {
+                    $summary['checked']++;
+                    $pollCacheKey = "fcgateway_status_poll:{$payment->id}";
+                    $resp = $responses[$payment->id] ?? null;
+
+                    if (! is_array($resp) || ! $resp['ok'] || ! is_array($resp['data'])) {
+                        $summary['errors']++;
+                        $httpStatus = is_array($resp) ? $resp['http_status'] : 503;
+                        $cooldownSeconds = $httpStatus === 404 ? 600 : 15;
+                        Cache::put($pollCacheKey, true, now()->addSeconds($cooldownSeconds));
+
+                        Log::debug('FCGateway batch status poll skipped', [
+                            'payment_id' => $payment->id,
+                            'payment_reference' => $payment->payment_reference,
+                            'http_status' => $httpStatus,
+                            'error' => is_array($resp) ? $resp['error'] : 'No response',
+                        ]);
+
+                        continue;
+                    }
+
+                    try {
+                        $outcome = $this->applyVerifiedFcGatewayStatus(
+                            $payment,
+                            $resp['data'],
+                            $force ? 'manual_batch_sync' : 'auto_batch_sync'
+                        );
+
+                        if ($outcome === 'paid') {
+                            $summary['settled']++;
+                            Cache::forget($pollCacheKey);
+                        } elseif ($outcome === 'expired') {
+                            $summary['expired']++;
+                            Cache::forget($pollCacheKey);
+                        } elseif ($outcome === 'failed') {
+                            $summary['failed']++;
+                            Cache::forget($pollCacheKey);
+                        } else {
+                            $summary['pending']++;
+                            Cache::put($pollCacheKey, true, now()->addSeconds($this->resolvePendingPollCooldownSeconds($payment)));
+                        }
+                    } catch (\Throwable $e) {
+                        $summary['errors']++;
+                        Cache::put($pollCacheKey, true, now()->addSeconds(15));
+                        Log::warning('FCGateway batch status apply failed', [
+                            'payment_id' => $payment->id,
+                            'payment_reference' => $payment->payment_reference,
+                            'error' => $e->getMessage(),
+                        ]);
+                    }
+                }
+            }
+
+            // Setelah memeriksa status aktual ke FCGateway, barulah kedaluwarsakan tagihan yang benar-benar lewat batas waktu
+            $this->expireOverduePendingPayments();
+        } finally {
+            if ($lockAcquired) {
+                Cache::forget('fcgateway_batch_sync_lock');
+            }
+        }
+
+        return $summary;
+    }
+
+    /**
+     * Paksa verifikasi status pembayaran digital (FCGateway) untuk satu pesanan secara langsung (tanpa throttle).
+     * Cocok dipicu dari tombol "Cek Status QRIS" pada Kasir, Admin, maupun halaman Status Pelanggan.
+     *
+     * @return array{
+     *     status: string,
+     *     message: string,
+     *     order: Order,
+     *     payment: Payment|null,
+     *     gateway_status: string|null
+     * }
+     */
+    public function forceCheckOrderPaymentStatus(Order $order): array
+    {
+        $freshOrder = $order->fresh(['table', 'items.options', 'items.rejectedByUser:id,name', 'items.servedByUser:id,name', 'statusHistories', 'latestPayment', 'payments']) ?? $order;
+
+        if ($freshOrder->order_status === 'cancelled') {
+            return [
+                'status' => 'not_applicable',
+                'message' => "Pesanan #{$freshOrder->order_number} sudah dibatalkan.",
+                'order' => $freshOrder,
+                'payment' => $freshOrder->latestPayment,
+                'gateway_status' => null,
+            ];
+        }
+
+        if ($freshOrder->payment_status === 'paid' && $freshOrder->getUnpaidBalance() <= 0.01 && ! $freshOrder->hasUnpaidActiveItems()) {
+            return [
+                'status' => 'already_paid',
+                'message' => "Pesanan #{$freshOrder->order_number} sudah berstatus LUNAS.",
+                'order' => $freshOrder,
+                'payment' => $freshOrder->latestPayment,
+                'gateway_status' => 'PAID',
+            ];
+        }
+
+        if (! $this->isFcGatewayConfigured()) {
+            return [
+                'status' => 'unavailable',
+                'message' => 'Payment gateway FCGateway belum dikonfigurasi pada server.',
+                'order' => $freshOrder,
+                'payment' => $freshOrder->latestPayment,
+                'gateway_status' => null,
+            ];
+        }
+
+        /** @var Payment|null $targetPayment */
+        $targetPayment = $freshOrder->payments()
+            ->where('gateway', 'fcgateway')
+            ->where('status', 'pending')
+            ->latest('id')
+            ->first();
+
+        // Fallback: jika tagihan lokal sempat tertandai expired/failed padahal pelanggan baru saja membayar, tetap verifikasi ke FCGateway
+        if (! $targetPayment) {
+            /** @var Payment|null $targetPayment */
+            $targetPayment = $freshOrder->payments()
+                ->where('gateway', 'fcgateway')
+                ->whereIn('status', ['expired', 'failed'])
+                ->latest('id')
+                ->first();
+        }
+
+        if (! $targetPayment) {
+            return [
+                'status' => 'not_applicable',
+                'message' => "Pesanan #{$freshOrder->order_number} tidak memiliki tagihan QRIS FCGateway.",
+                'order' => $freshOrder,
+                'payment' => $freshOrder->latestPayment,
+                'gateway_status' => null,
+            ];
+        }
+
+        $lookupId = trim((string) ($targetPayment->gateway_transaction_id ?: $targetPayment->payment_reference));
+        $pollCacheKey = "fcgateway_status_poll:{$targetPayment->id}";
+
+        try {
+            $verified = $this->fcGatewayClient->getPaymentStatus($lookupId);
+        } catch (PaymentGatewayException $e) {
+            if ((int) $e->getCode() === 404) {
+                Cache::put($pollCacheKey, true, now()->addMinutes(10));
+
+                return [
+                    'status' => 'unavailable',
+                    'message' => "Transaksi QRIS ({$lookupId}) tidak ditemukan di server FCGateway aktif (kemungkinan berasal dari API key/mode sebelumnya).",
+                    'order' => $freshOrder,
+                    'payment' => $targetPayment,
+                    'gateway_status' => null,
+                ];
+            }
+
+            return [
+                'status' => 'unavailable',
+                'message' => $e->getMessage(),
+                'order' => $freshOrder,
+                'payment' => $targetPayment,
+                'gateway_status' => null,
+            ];
+        }
+
+        $verifiedStatus = $this->normalizeGatewayState(
+            isset($verified['status']) && is_string($verified['status']) ? $verified['status'] : '',
+            isset($verified['fraud_status']) && is_string($verified['fraud_status']) ? $verified['fraud_status'] : ''
+        );
+
+        try {
+            $outcome = $this->applyVerifiedFcGatewayStatus($targetPayment, $verified, 'manual_status_check');
+        } catch (PaymentGatewayException $e) {
+            return [
+                'status' => 'unavailable',
+                'message' => $e->getMessage(),
+                'order' => $freshOrder,
+                'payment' => $targetPayment,
+                'gateway_status' => $verifiedStatus,
+            ];
+        }
+
+        if ($outcome === 'paid') {
+            Cache::forget($pollCacheKey);
+            $updatedOrder = $freshOrder->fresh(['table', 'items.options', 'items.rejectedByUser:id,name', 'items.servedByUser:id,name', 'statusHistories', 'latestPayment', 'payments']) ?? $freshOrder;
+
+            return [
+                'status' => 'paid',
+                'message' => "Pembayaran QRIS untuk Pesanan #{$updatedOrder->order_number} terkonfirmasi LUNAS di FCGateway! Pesanan otomatis diteruskan ke Sedang Diracik.",
+                'order' => $updatedOrder,
+                'payment' => $targetPayment->fresh(),
+                'gateway_status' => $verifiedStatus,
+            ];
+        }
+
+        if ($outcome === 'expired' || $outcome === 'failed') {
+            Cache::forget($pollCacheKey);
+            $updatedOrder = $freshOrder->fresh(['table', 'items.options', 'items.rejectedByUser:id,name', 'items.servedByUser:id,name', 'statusHistories', 'latestPayment', 'payments']) ?? $freshOrder;
+
+            return [
+                'status' => $outcome,
+                'message' => $outcome === 'failed'
+                    ? "Transaksi QRIS untuk Pesanan #{$updatedOrder->order_number} berstatus ditolak/dibatalkan di server FCGateway."
+                    : "Tagihan QRIS untuk Pesanan #{$updatedOrder->order_number} telah kedaluwarsa di server FCGateway.",
+                'order' => $updatedOrder,
+                'payment' => $targetPayment->fresh(),
+                'gateway_status' => $verifiedStatus,
+            ];
+        }
+
+        $this->expireOverduePendingPayments($freshOrder);
+        Cache::put($pollCacheKey, true, now()->addSeconds(5));
+        $updatedOrder = $freshOrder->fresh(['table', 'items.options', 'items.rejectedByUser:id,name', 'items.servedByUser:id,name', 'statusHistories', 'latestPayment', 'payments']) ?? $freshOrder;
+
+        return [
+            'status' => 'pending',
+            'message' => "Pembayaran QRIS untuk Pesanan #{$updatedOrder->order_number} masih berstatus MENUNGGU (PENDING) di server FCGateway.",
+            'order' => $updatedOrder,
+            'payment' => $targetPayment->fresh(),
+            'gateway_status' => $verifiedStatus,
+        ];
+    }
+
+    /**
+     * Sinkronisasi status pembayaran ke FCGateway lalu kedaluwarsa lokal untuk pesanan terkait.
      */
     public function syncPaymentStatus(Order $order): Order
     {
@@ -794,8 +1125,9 @@ class PaymentService
             return $order;
         }
 
-        $didChange = $this->expireOverduePendingPayments($order);
+        $didChange = false;
 
+        // Periksa status aktual ke server FCGateway TERLEBIH DAHULU sebelum menandai kedaluwarsa lokal
         if ($this->isFcGatewayConfigured()) {
             /** @var Payment|null $pendingFcPayment */
             $pendingFcPayment = $order->payments()
@@ -804,32 +1136,32 @@ class PaymentService
                 ->latest('id')
                 ->first();
 
-            if ($pendingFcPayment && Cache::add("fcgateway_status_poll:{$pendingFcPayment->id}", true, now()->addSeconds(5))) {
+            $pollCacheKey = $pendingFcPayment ? "fcgateway_status_poll:{$pendingFcPayment->id}" : null;
+
+            if ($pendingFcPayment && $pollCacheKey !== null && Cache::add($pollCacheKey, true, now()->addSeconds(5))) {
                 $lookupId = $pendingFcPayment->gateway_transaction_id ?: $pendingFcPayment->payment_reference;
 
                 try {
                     $verified = $this->fcGatewayClient->getPaymentStatus($lookupId);
-                    $verifiedStatus = $this->normalizeGatewayState(
-                        isset($verified['status']) && is_string($verified['status']) ? $verified['status'] : '',
-                        isset($verified['fraud_status']) && is_string($verified['fraud_status']) ? $verified['fraud_status'] : ''
-                    );
+                    $outcome = $this->applyVerifiedFcGatewayStatus($pendingFcPayment, $verified, 'status_poll');
 
-                    if ($verifiedStatus === 'PAID') {
-                        $this->settleVerifiedFcGatewayPayment(
-                            $pendingFcPayment,
-                            ['source' => 'status_poll', 'data' => $verified],
-                            $verified
-                        );
+                    if (in_array($outcome, ['paid', 'expired', 'failed'], true)) {
+                        Cache::forget($pollCacheKey);
                         $didChange = true;
-                    } elseif (in_array($verifiedStatus, ['EXPIRED', 'FAILED'], true)) {
-                        $this->markSingleFcGatewayPaymentTerminal(
-                            $pendingFcPayment,
-                            ['source' => 'status_poll', 'data' => $verified],
-                            $verifiedStatus === 'FAILED' ? 'failed' : 'expired'
-                        );
-                        $didChange = true;
+                    } else {
+                        Cache::put($pollCacheKey, true, now()->addSeconds($this->resolvePendingPollCooldownSeconds($pendingFcPayment)));
                     }
+                } catch (PaymentGatewayException $e) {
+                    $cooldownSeconds = (int) $e->getCode() === 404 ? 600 : 15;
+                    Cache::put($pollCacheKey, true, now()->addSeconds($cooldownSeconds));
+
+                    Log::debug('FCGateway fallback status poll skipped', [
+                        'payment_id' => $pendingFcPayment->id,
+                        'http_code' => $e->getCode(),
+                        'error' => $e->getMessage(),
+                    ]);
                 } catch (\Throwable $e) {
+                    Cache::put($pollCacheKey, true, now()->addSeconds(15));
                     Log::debug('FCGateway fallback status poll skipped', [
                         'payment_id' => $pendingFcPayment->id,
                         'error' => $e->getMessage(),
@@ -838,11 +1170,109 @@ class PaymentService
             }
         }
 
+        if ($this->expireOverduePendingPayments($order)) {
+            $didChange = true;
+        }
+
         if ($didChange) {
             return $order->fresh(['table', 'items.options', 'items.rejectedByUser:id,name', 'items.servedByUser:id,name', 'statusHistories', 'latestPayment', 'payments']) ?? $order;
         }
 
         return $order;
+    }
+
+    /**
+     * Validasi kecocokan referensi & nominal lalu terapkan hasil verifikasi status dari FCGateway.
+     *
+     * @param  array<string, mixed>  $verified
+     * @return 'paid'|'expired'|'failed'|'pending'
+     *
+     * @throws PaymentGatewayException
+     */
+    private function applyVerifiedFcGatewayStatus(Payment $payment, array $verified, string $source): string
+    {
+        $verifiedStatus = $this->normalizeGatewayState(
+            isset($verified['status']) && is_string($verified['status']) ? $verified['status'] : '',
+            isset($verified['fraud_status']) && is_string($verified['fraud_status']) ? $verified['fraud_status'] : ''
+        );
+
+        $verifiedOrderId = $this->firstNonEmptyScalar([
+            $verified['merchant_order_id'] ?? null,
+            $verified['order_id'] ?? null,
+        ]);
+
+        $orderNumber = $payment->order->order_number;
+        if (
+            $verifiedOrderId !== ''
+            && $verifiedOrderId !== $payment->payment_reference
+            && $verifiedOrderId !== ($payment->external_id ?? '')
+            && $verifiedOrderId !== $orderNumber
+        ) {
+            throw new PaymentGatewayException(
+                'Referensi transaksi pada hasil verifikasi FCGateway tidak cocok.',
+                422
+            );
+        }
+
+        if ($verifiedStatus === 'PAID') {
+            $verifiedAmount = isset($verified['amount']) && is_numeric($verified['amount'])
+                ? (float) $verified['amount']
+                : null;
+            $expectedAmount = (float) $payment->amount;
+
+            if ($verifiedAmount !== null && abs($verifiedAmount - $expectedAmount) >= 1.0) {
+                throw new PaymentGatewayException(
+                    'Nominal pembayaran FCGateway tidak sesuai dengan tagihan sistem.',
+                    422
+                );
+            }
+
+            $this->settleVerifiedFcGatewayPayment(
+                $payment,
+                ['source' => $source, 'data' => $verified],
+                $verified
+            );
+
+            return 'paid';
+        }
+
+        if (in_array($verifiedStatus, ['EXPIRED', 'FAILED'], true)) {
+            $terminalStatus = $verifiedStatus === 'FAILED' ? 'failed' : 'expired';
+            if ($payment->status === 'pending') {
+                $this->markSingleFcGatewayPaymentTerminal(
+                    $payment,
+                    ['source' => $source, 'data' => $verified],
+                    $terminalStatus
+                );
+            }
+
+            return $terminalStatus;
+        }
+
+        return 'pending';
+    }
+
+    /**
+     * Tentukan jeda polling adaptif agar transaksi yang baru dibuat dicek sangat cepat (5 dtk)
+     * sementara transaksi pending lama tidak memboroskan request API.
+     */
+    private function resolvePendingPollCooldownSeconds(Payment $payment): int
+    {
+        $createdAt = $payment->created_at;
+        if (! $createdAt) {
+            return 10;
+        }
+
+        $ageMinutes = $createdAt->diffInMinutes(now());
+        if ($ageMinutes <= 30) {
+            return 5;
+        }
+
+        if ($ageMinutes <= 180) {
+            return 20;
+        }
+
+        return 60;
     }
 
     private function findFcGatewayPayment(string $incomingOrderId, string $incomingTxId): ?Payment

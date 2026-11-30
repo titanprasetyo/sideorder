@@ -23,6 +23,9 @@ Route::post('order/checkout', [CustomerOrderController::class, 'checkout'])
     ->middleware('throttle:60,1')
     ->name('order.checkout');
 Route::get('order/status/{order_number}', [CustomerOrderController::class, 'status'])->name('order.status');
+Route::post('order/sync-payment/{order_number}', [CustomerOrderController::class, 'syncPayment'])
+    ->middleware('throttle:30,1')
+    ->name('order.sync-payment');
 Route::post('order/switch-payment-method/{order_number}', [CustomerOrderController::class, 'switchPaymentMethod'])
     ->middleware('throttle:60,1')
     ->name('order.switch-payment-method');
@@ -43,6 +46,7 @@ Route::middleware(['auth', 'role:admin,cashier'])->prefix('cashier')->name('cash
     Route::get('orders/sync', [CashierOrderController::class, 'sync'])->name('orders.sync');
     Route::get('orders/stream', [CashierOrderController::class, 'stream'])->name('orders.stream');
     Route::post('orders/{order}/confirm-payment', [CashierOrderController::class, 'confirmPayment'])->name('orders.confirm-payment');
+    Route::post('orders/{order}/sync-payment', [CashierOrderController::class, 'syncPayment'])->name('orders.sync-payment');
     Route::post('orders/{order}/update-status', [CashierOrderController::class, 'updateStatus'])->name('orders.update-status');
     Route::post('orders/{order}/items/{item}/toggle-served', [CashierOrderController::class, 'toggleItemServed'])->name('orders.items.toggle-served');
 });
@@ -54,6 +58,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::get('orders/sync', [AdminOrderController::class, 'sync'])->name('orders.sync');
     Route::get('orders/stream', [AdminOrderController::class, 'stream'])->name('orders.stream');
     Route::post('orders/{order}/confirm-payment', [AdminOrderController::class, 'confirmPayment'])->name('orders.confirm-payment');
+    Route::post('orders/{order}/sync-payment', [AdminOrderController::class, 'syncPayment'])->name('orders.sync-payment');
     Route::post('orders/{order}/update-status', [AdminOrderController::class, 'updateStatus'])->name('orders.update-status');
     Route::post('orders/{order}/items/{item}/toggle-served', [AdminOrderController::class, 'toggleItemServed'])->name('orders.items.toggle-served');
     Route::delete('orders/{order}', [AdminOrderController::class, 'destroy'])->name('orders.destroy');
@@ -76,6 +81,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     // Pengaturan Lokasi & Radius Geofencing Kafe
     Route::get('location-settings', [LocationSettingController::class, 'edit'])->name('location-settings.edit');
     Route::put('location-settings', [LocationSettingController::class, 'update'])->name('location-settings.update');
+    Route::post('location-settings/sync-payments', [LocationSettingController::class, 'syncPayments'])->name('location-settings.sync-payments');
 
     // Manajemen Akun Staf
     Route::resource('users', UserController::class)->only(['index', 'store', 'update', 'destroy']);

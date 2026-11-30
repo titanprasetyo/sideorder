@@ -32,7 +32,7 @@ class FinancialReportController extends Controller
      */
     public function index(FinancialReportFilterRequest $request, PaymentService $paymentService): InertiaResponse
     {
-        $paymentService->expireOverduePendingPayments();
+        $paymentService->syncPendingFcGatewayPayments();
 
         return Inertia::render('admin/financial-reports/index', $this->buildReportData($request));
     }
@@ -42,7 +42,7 @@ class FinancialReportController extends Controller
      */
     public function sync(FinancialReportFilterRequest $request, PaymentService $paymentService): JsonResponse
     {
-        $paymentService->expireOverduePendingPayments();
+        $paymentService->syncPendingFcGatewayPayments();
         $reportData = $this->buildReportData($request);
 
         return response()->json($reportData);

@@ -163,6 +163,7 @@ export default function OrderStatusPage({
                     Date.now()));
 
     const [isGeneratingQris, setIsGeneratingQris] = useState(false);
+    const [isCheckingPayment, setIsCheckingPayment] = useState(false);
     const [remainingSeconds, setRemainingSeconds] = useState<number | null>(
         () => {
             if (!latestDigitalPayment?.expired_at) return null;
@@ -333,6 +334,64 @@ export default function OrderStatusPage({
                 },
             },
         );
+    };
+
+    const handleCheckPaymentStatus = async () => {
+        if (isCheckingPayment) return;
+        setIsCheckingPayment(true);
+
+        try {
+            const headers: Record<string, string> = {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            };
+            const metaToken = document
+                .querySelector('meta[name="csrf-token"]')
+                ?.getAttribute('content');
+            if (metaToken) {
+                headers['X-CSRF-TOKEN'] = metaToken;
+            }
+            const xsrfMatch = document.cookie.match(
+                /(?:^|;\s*)XSRF-TOKEN=([^;]+)/,
+            );
+            if (xsrfMatch?.[1]) {
+                try {
+                    headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrfMatch[1]);
+                } catch {}
+            }
+
+            const response = await fetch(
+                `/order/sync-payment/${encodeURIComponent(order.order_number)}`,
+                {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers,
+                },
+            );
+            const data = await response.json().catch(() => null);
+            const message =
+                typeof data?.message === 'string' && data.message !== ''
+                    ? data.message
+                    : response.ok
+                      ? 'Status pembayaran diperiksa.'
+                      : 'Gagal memeriksa status pembayaran QRIS.';
+
+            if (data?.status === 'paid' || data?.status_type === 'success') {
+                toast.success(message, { duration: 6000 });
+            } else if (data?.status_type === 'info') {
+                toast.info(message);
+            } else {
+                toast.error(message);
+            }
+
+            router.reload({ only: ['order'] });
+        } catch {
+            toast.error(
+                'Gagal menghubungi server untuk memeriksa status pembayaran.',
+            );
+        } finally {
+            setIsCheckingPayment(false);
+        }
     };
 
     const toggleCustomerSound = () => {
@@ -950,6 +1009,31 @@ export default function OrderStatusPage({
                                             )}
                                         </div>
                                     )}
+
+                                    {paymentPolicy.allow_digital && (
+                                        <button
+                                            type="button"
+                                            disabled={isCheckingPayment}
+                                            onClick={() =>
+                                                void handleCheckPaymentStatus()
+                                            }
+                                            className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#E6DFD3] bg-[#FAF8F4] px-3 text-[11.5px] font-bold text-[#4A2C18] transition hover:bg-[#F3EFE6] disabled:cursor-wait disabled:opacity-60"
+                                        >
+                                            <ArrowsClockwise
+                                                weight="bold"
+                                                className={cn(
+                                                    'size-3.5 text-[#C52828]',
+                                                    isCheckingPayment &&
+                                                        'animate-spin',
+                                                )}
+                                            />
+                                            <span>
+                                                {isCheckingPayment
+                                                    ? 'Memverifikasi ke FCGateway...'
+                                                    : 'Sudah Bayar Sebelumnya? Cek Status Pembayaran'}
+                                            </span>
+                                        </button>
+                                    )}
                                 </div>
                             ) : order.payment_method === 'qris' ? (
                                 /* 2C: Pembayaran QRIS Pending -> Arahkan ke Checkout Page FCGateway */
@@ -1080,6 +1164,31 @@ export default function OrderStatusPage({
                                             </button>
                                         )}
                                     </div>
+
+                                    {latestDigitalPayment && (
+                                        <button
+                                            type="button"
+                                            disabled={isCheckingPayment}
+                                            onClick={() =>
+                                                void handleCheckPaymentStatus()
+                                            }
+                                            className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 text-[11.5px] font-bold text-emerald-800 transition hover:bg-emerald-100/80 disabled:cursor-wait disabled:opacity-60"
+                                        >
+                                            <ArrowsClockwise
+                                                weight="bold"
+                                                className={cn(
+                                                    'size-3.5 text-emerald-700',
+                                                    isCheckingPayment &&
+                                                        'animate-spin',
+                                                )}
+                                            />
+                                            <span>
+                                                {isCheckingPayment
+                                                    ? 'Memverifikasi Pembayaran...'
+                                                    : 'Sudah Bayar? Cek Status Pembayaran'}
+                                            </span>
+                                        </button>
+                                    )}
                                 </div>
                             ) : (
                                 /* 2D: Tampilan Tagihan Tunai di Meja Kasir */

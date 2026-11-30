@@ -35,7 +35,7 @@ class DashboardController extends Controller
             return redirect()->route('cashier.orders.index');
         }
 
-        $paymentService->expireOverduePendingPayments();
+        $paymentService->syncPendingFcGatewayPayments();
 
         $filterRequest = $this->resolveFilterRequest($request);
         $dashboardData = $financialController->buildDashboardData($filterRequest);
@@ -67,7 +67,7 @@ class DashboardController extends Controller
             abort(403, 'Akses ditolak. Hanya Administrator yang dapat menyinkronkan analitik dashboard.');
         }
 
-        $paymentService->expireOverduePendingPayments();
+        $paymentService->syncPendingFcGatewayPayments();
 
         $filterRequest = $this->resolveFilterRequest($request);
         $operationalData = $this->getOperationalMetrics();

@@ -83,7 +83,7 @@ class OrderController extends Controller
     {
         @set_time_limit(60);
 
-        $this->paymentService->expireOverduePendingPayments();
+        $this->paymentService->syncPendingFcGatewayPayments();
 
         $statusFilter = (string) $request->query('status', 'all');
         $paymentFilter = (string) $request->query('payment', 'all');
@@ -223,6 +223,36 @@ class OrderController extends Controller
     public function confirmPayment(Request $request, Order $order): RedirectResponse
     {
         abort(403, 'Admin hanya melihat dan memantau pesanan. Konfirmasi pembayaran dilakukan melalui halaman operasional Kasir.');
+    }
+
+    /**
+     * Paksa cek & sinkronkan status pembayaran QRIS FCGateway untuk pesanan dari panel Administrator.
+     */
+    public function syncPayment(Request $request, Order $order): RedirectResponse|JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || ! $user->isAdmin()) {
+            abort(403);
+        }
+
+        $result = $this->paymentService->forceCheckOrderPaymentStatus($order);
+        $toastType = match ($result['status']) {
+            'paid' => 'success',
+            'already_paid', 'pending' => 'info',
+            default => 'error',
+        };
+
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            return response()->json([
+                'success' => ! in_array($result['status'], ['unavailable', 'not_applicable'], true),
+                'status' => $result['status'],
+                'status_type' => $toastType,
+                'message' => $result['message'],
+                'gateway_status' => $result['gateway_status'],
+            ], in_array($result['status'], ['unavailable', 'not_applicable'], true) ? 422 : 200);
+        }
+
+        return back()->with($toastType, $result['message']);
     }
 
     /**

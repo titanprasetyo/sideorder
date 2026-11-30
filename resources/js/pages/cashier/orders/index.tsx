@@ -24,6 +24,7 @@ import {
     Package,
     Printer,
     QrCode,
+    RefreshCw,
     Search,
     Sparkles,
     Tag,
@@ -327,6 +328,9 @@ export default function CashierOrdersIndex({
 
     // State Pelacak Tombol Loading per Order ID
     const [processingOrderIds, setProcessingOrderIds] = useState<
+        Record<number, boolean>
+    >({});
+    const [checkingQrisOrderIds, setCheckingQrisOrderIds] = useState<
         Record<number, boolean>
     >({});
 
@@ -874,6 +878,61 @@ export default function CashierOrdersIndex({
             if (showToast) toast.error(err?.message || 'Gagal sinkron data.');
         } finally {
             setIsSyncing(false);
+        }
+    };
+
+    const handleSyncQrisPayment = async (order: Order) => {
+        if (checkingQrisOrderIds[order.id]) return;
+
+        setCheckingQrisOrderIds((prev) => ({ ...prev, [order.id]: true }));
+        abortActiveSync();
+
+        try {
+            const response = await fetch(
+                `/cashier/orders/${order.id}/sync-payment`,
+                {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: buildCsrfHeaders(),
+                    body: JSON.stringify({ date: dateFilter }),
+                },
+            );
+
+            const data = await response.json().catch(() => null);
+
+            if (data && (data.orders || data.counts || data.stats)) {
+                updateStateFromIncoming(data);
+            }
+
+            const message =
+                typeof data?.message === 'string' && data.message !== ''
+                    ? data.message
+                    : response.ok
+                      ? 'Status pembayaran QRIS berhasil diperiksa.'
+                      : 'Gagal memeriksa status pembayaran QRIS ke server FCGateway.';
+
+            if (data?.status_type === 'success') {
+                if (soundEnabledRef.current) {
+                    playOrderChime();
+                }
+                toast.success(message, { duration: 6000 });
+                notifyRealtimeSync('cashier-order');
+            } else if (data?.status_type === 'info') {
+                toast.info(message);
+            } else {
+                toast.error(message);
+            }
+        } catch {
+            toast.error(
+                'Gagal terhubung ke server untuk memeriksa status QRIS. Silakan coba lagi.',
+            );
+        } finally {
+            setCheckingQrisOrderIds((prev) => {
+                if (!prev[order.id]) return prev;
+                const copy = { ...prev };
+                delete copy[order.id];
+                return copy;
+            });
         }
     };
 
@@ -3254,22 +3313,49 @@ export default function CashierOrdersIndex({
                                                                                         </label>
                                                                                     )}
 
-                                                                                    {isProcessing &&
-                                                                                        !rowPaymentSummary.isFullyPaid &&
-                                                                                        (isWaitingQris ? (
+                                                                                    {isWaitingQris &&
+                                                                                        !isCancelled &&
+                                                                                        !isCompleted && (
                                                                                             <Button
                                                                                                 type="button"
-                                                                                                disabled
-                                                                                                title="Menunggu pelanggan menyelesaikan pembayaran susulan QRIS."
-                                                                                                className="flex h-auto cursor-not-allowed items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 opacity-85 shadow-none hover:bg-amber-50"
+                                                                                                disabled={
+                                                                                                    !!checkingQrisOrderIds[
+                                                                                                        order
+                                                                                                            .id
+                                                                                                    ]
+                                                                                                }
+                                                                                                onClick={() =>
+                                                                                                    void handleSyncQrisPayment(
+                                                                                                        order,
+                                                                                                    )
+                                                                                                }
+                                                                                                title="Periksa status pembayaran QRIS langsung ke server FCGateway Midtrans."
+                                                                                                className="flex h-auto cursor-pointer items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800 shadow-none transition-all hover:bg-amber-100 disabled:cursor-wait disabled:opacity-65"
                                                                                             >
-                                                                                                <QrCode className="size-3.5 text-amber-700" />
+                                                                                                <RefreshCw
+                                                                                                    className={`size-3.5 text-amber-700 ${
+                                                                                                        checkingQrisOrderIds[
+                                                                                                            order
+                                                                                                                .id
+                                                                                                        ]
+                                                                                                            ? 'animate-spin'
+                                                                                                            : ''
+                                                                                                    }`}
+                                                                                                />
                                                                                                 <span>
-                                                                                                    Menunggu
-                                                                                                    QRIS
+                                                                                                    {checkingQrisOrderIds[
+                                                                                                        order
+                                                                                                            .id
+                                                                                                    ]
+                                                                                                        ? 'Cek...'
+                                                                                                        : 'Cek QRIS'}
                                                                                                 </span>
                                                                                             </Button>
-                                                                                        ) : (
+                                                                                        )}
+
+                                                                                    {isProcessing &&
+                                                                                        !rowPaymentSummary.isFullyPaid &&
+                                                                                        !isWaitingQris && (
                                                                                             <Button
                                                                                                 type="button"
                                                                                                 onClick={() =>
@@ -3285,7 +3371,7 @@ export default function CashierOrdersIndex({
                                                                                                     Susulan
                                                                                                 </span>
                                                                                             </Button>
-                                                                                        ))}
+                                                                                        )}
 
                                                                                     {/* TOMBOL AKSI: Ceklis Terima -> Konfirmasi -> Pembayaran -> Siap Saji -> Selesaikan -> Cetak Struk */}
                                                                                     {isCancelled ? (
@@ -3388,6 +3474,30 @@ export default function CashierOrdersIndex({
                                                                                             align="end"
                                                                                             className="min-w-40 border-neutral-200 bg-white text-xs shadow-md"
                                                                                         >
+                                                                                            {!rowPaymentSummary.isFullyPaid &&
+                                                                                                isQrisOrder &&
+                                                                                                order.order_status !==
+                                                                                                    'completed' &&
+                                                                                                order.order_status !==
+                                                                                                    'cancelled' && (
+                                                                                                    <DropdownMenuItem
+                                                                                                        onClick={() =>
+                                                                                                            void handleSyncQrisPayment(
+                                                                                                                order,
+                                                                                                            )
+                                                                                                        }
+                                                                                                        className="flex cursor-pointer items-center gap-2 font-semibold text-amber-800"
+                                                                                                    >
+                                                                                                        <RefreshCw className="size-3.5 text-amber-700" />
+                                                                                                        <span>
+                                                                                                            Cek
+                                                                                                            Status
+                                                                                                            QRIS
+                                                                                                            FCGateway
+                                                                                                        </span>
+                                                                                                    </DropdownMenuItem>
+                                                                                                )}
+
                                                                                             {!rowPaymentSummary.isFullyPaid &&
                                                                                                 !isQrisOrder &&
                                                                                                 order.order_status !==
@@ -3649,6 +3759,41 @@ export default function CashierOrdersIndex({
                                                                     Pesanan
                                                                 </span>
                                                             </Button>
+                                                            {kWaitingQris && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    disabled={
+                                                                        !!checkingQrisOrderIds[
+                                                                            o.id
+                                                                        ]
+                                                                    }
+                                                                    onClick={() =>
+                                                                        void handleSyncQrisPayment(
+                                                                            o,
+                                                                        )
+                                                                    }
+                                                                    className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 py-1.5 text-xs font-bold text-amber-800 shadow-none hover:bg-amber-100 disabled:cursor-wait disabled:opacity-65"
+                                                                >
+                                                                    <RefreshCw
+                                                                        className={`size-3.5 ${
+                                                                            checkingQrisOrderIds[
+                                                                                o
+                                                                                    .id
+                                                                            ]
+                                                                                ? 'animate-spin'
+                                                                                : ''
+                                                                        }`}
+                                                                    />
+                                                                    <span>
+                                                                        {checkingQrisOrderIds[
+                                                                            o.id
+                                                                        ]
+                                                                            ? 'Memeriksa QRIS...'
+                                                                            : 'Cek Status QRIS'}
+                                                                    </span>
+                                                                </Button>
+                                                            )}
                                                         </div>
                                                     );
                                                 })}

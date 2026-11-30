@@ -75,6 +75,8 @@ interface GatewayConfigInfo {
     label: string;
     is_configured: boolean;
     is_webhook_configured?: boolean;
+    is_webhook_public?: boolean;
+    auto_sync_enabled?: boolean;
     is_ready?: boolean;
     mode: string;
     supported_channels: string[];
@@ -214,6 +216,7 @@ export default function LocationSettingsPage({
     );
     const [isDetectingGps, setIsDetectingGps] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isSyncingPayments, setIsSyncingPayments] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [isInsecureOrigin, setIsInsecureOrigin] = useState(false);
 
@@ -1188,6 +1191,26 @@ export default function LocationSettingsPage({
                                                 </strong>
                                                 .
                                             </p>
+                                            {gatewayConfig.is_webhook_public ===
+                                                false && (
+                                                <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/90 px-2.5 py-2 text-[10.5px] leading-relaxed text-amber-900">
+                                                    <strong>
+                                                        Mode Lokal Terdeteksi
+                                                        (Auto-Sync Polling
+                                                        Aktif):
+                                                    </strong>{' '}
+                                                    URL webhook saat ini belum
+                                                    berupa domain HTTPS publik
+                                                    sehingga FCGateway tidak
+                                                    dapat mengirim push webhook
+                                                    langsung. SideOrder otomatis
+                                                    memeriksa status transaksi
+                                                    ke server FCGateway setiap
+                                                    beberapa detik melalui panel
+                                                    Kasir, Admin, dan Status
+                                                    Pelanggan.
+                                                </div>
+                                            )}
                                         </div>
                                     )}
 
@@ -1249,9 +1272,83 @@ export default function LocationSettingsPage({
 
                             {/* Log Percobaan Payment Gateway Terbaru */}
                             <Panel className="p-5">
-                                <h3 className="font-heading text-sm font-extrabold text-[#18181B]">
-                                    25 Log Transaksi Payment Gateway Terbaru
-                                </h3>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h3 className="font-heading text-sm font-extrabold text-[#18181B]">
+                                        25 Log Transaksi Payment Gateway Terbaru
+                                    </h3>
+                                    {isGatewayConfigured && (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            disabled={isSyncingPayments}
+                                            onClick={() => {
+                                                setIsSyncingPayments(true);
+                                                router.post(
+                                                    '/admin/location-settings/sync-payments',
+                                                    {},
+                                                    {
+                                                        preserveScroll: true,
+                                                        onSuccess: (page) => {
+                                                            const flash = (
+                                                                page.props as {
+                                                                    flash?: {
+                                                                        success?: string;
+                                                                        info?: string;
+                                                                        error?: string;
+                                                                    };
+                                                                }
+                                                            )?.flash;
+                                                            if (flash?.success) {
+                                                                toast.success(
+                                                                    flash.success,
+                                                                );
+                                                            } else if (
+                                                                flash?.info
+                                                            ) {
+                                                                toast.info(
+                                                                    flash.info,
+                                                                );
+                                                            } else if (
+                                                                flash?.error
+                                                            ) {
+                                                                toast.error(
+                                                                    flash.error,
+                                                                );
+                                                            } else {
+                                                                toast.success(
+                                                                    'Sinkronisasi status QRIS FCGateway selesai.',
+                                                                );
+                                                            }
+                                                        },
+                                                        onError: () => {
+                                                            toast.error(
+                                                                'Gagal menyinkronkan status QRIS FCGateway.',
+                                                            );
+                                                        },
+                                                        onFinish: () =>
+                                                            setIsSyncingPayments(
+                                                                false,
+                                                            ),
+                                                    },
+                                                );
+                                            }}
+                                            className="h-8 cursor-pointer gap-1.5 rounded-lg border-[#DFCFA9] bg-[#FAF6EC] px-3 text-[11px] font-bold text-[#5B4126] hover:bg-[#F5EEDC]"
+                                        >
+                                            <RefreshCw
+                                                className={cn(
+                                                    'size-3.5 text-[#C52828]',
+                                                    isSyncingPayments &&
+                                                        'animate-spin',
+                                                )}
+                                            />
+                                            <span>
+                                                {isSyncingPayments
+                                                    ? 'Menyinkronkan...'
+                                                    : 'Sinkronkan Status QRIS'}
+                                            </span>
+                                        </Button>
+                                    )}
+                                </div>
                                 <div className="mt-3 overflow-x-auto">
                                     <table className="w-full text-left text-xs">
                                         <thead>

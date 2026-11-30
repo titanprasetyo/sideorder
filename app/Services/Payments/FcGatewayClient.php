@@ -4,6 +4,8 @@ namespace App\Services\Payments;
 
 use App\Exceptions\PaymentGatewayException;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -76,7 +78,45 @@ class FcGatewayClient
 
     public function webhookEndpointUrl(): string
     {
+        $configuredCallback = trim((string) config('services.fcgateway.callback_url', ''));
+        if (
+            $configuredCallback !== ''
+            && filter_var($configuredCallback, FILTER_VALIDATE_URL) !== false
+            && ! str_contains(strtolower($configuredCallback), 'xxxx.')
+            && ! str_contains(strtolower($configuredCallback), 'example.com')
+        ) {
+            return $configuredCallback;
+        }
+
         return route('webhooks.fcgateway');
+    }
+
+    public function isWebhookPubliclyReachable(): bool
+    {
+        $url = $this->webhookEndpointUrl();
+        $parsed = parse_url($url);
+        if (! is_array($parsed)) {
+            return false;
+        }
+
+        $scheme = strtolower((string) ($parsed['scheme'] ?? ''));
+        $host = strtolower((string) ($parsed['host'] ?? ''));
+
+        if ($scheme !== 'https' || $host === '') {
+            return false;
+        }
+
+        if (
+            in_array($host, ['localhost', '127.0.0.1', '::1'], true)
+            || str_ends_with($host, '.test')
+            || str_ends_with($host, '.local')
+            || str_ends_with($host, '.localhost')
+            || str_contains($host, 'xxxx.')
+        ) {
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -260,6 +300,124 @@ class FcGatewayClient
         }
 
         return $data;
+    }
+
+    /**
+     * Cek status beberapa tagihan FCGateway secara paralel (concurrent HTTP pool)
+     * agar sinkronisasi otomatis di Kasir/Admin tetap ringan dan cepat.
+     *
+     * @param  array<int|string, string>  $lookupMap  Pemetaan [key => referenceIdOrOrderId]
+     * @return array<int|string, array{
+     *     ok: bool,
+     *     http_status: int,
+     *     data: array<string, mixed>|null,
+     *     error: string|null
+     * }>
+     */
+    public function getPaymentStatusesBatch(array $lookupMap, ?int $timeoutSeconds = null): array
+    {
+        if (! $this->isConfigured() || $lookupMap === []) {
+            return [];
+        }
+
+        $cleanMap = [];
+        foreach ($lookupMap as $key => $lookupId) {
+            $trimmed = trim((string) $lookupId);
+            if ($trimmed !== '') {
+                $cleanMap[$key] = $trimmed;
+            }
+        }
+
+        if ($cleanMap === []) {
+            return [];
+        }
+
+        $effectiveTimeout = $timeoutSeconds !== null
+            ? max(3, min($timeoutSeconds, $this->timeout()))
+            : min(6, $this->timeout());
+
+        $baseUrl = $this->baseUrl();
+        $apiKey = $this->apiKey();
+
+        $responses = Http::pool(function (Pool $pool) use ($cleanMap, $baseUrl, $apiKey, $effectiveTimeout): void {
+            foreach ($cleanMap as $key => $lookupId) {
+                $endpoint = $baseUrl.'/api/v1/fc/payments/'.rawurlencode($lookupId).'/status';
+                $pool->as((string) $key)
+                    ->acceptJson()
+                    ->timeout($effectiveTimeout)
+                    ->withHeaders([
+                        'X-Api-Key' => $apiKey,
+                    ])
+                    ->get($endpoint);
+            }
+        });
+
+        $results = [];
+
+        foreach ($cleanMap as $key => $lookupId) {
+            $poolResponse = $responses[(string) $key] ?? null;
+
+            if ($poolResponse instanceof \Throwable) {
+                $results[$key] = [
+                    'ok' => false,
+                    'http_status' => 503,
+                    'data' => null,
+                    'error' => $poolResponse->getMessage(),
+                ];
+
+                continue;
+            }
+
+            if (! $poolResponse instanceof Response) {
+                $results[$key] = [
+                    'ok' => false,
+                    'http_status' => 502,
+                    'data' => null,
+                    'error' => 'Respons pool FCGateway tidak valid.',
+                ];
+
+                continue;
+            }
+
+            $decoded = $poolResponse->json();
+            $body = is_array($decoded) ? $decoded : [];
+
+            if (! $poolResponse->successful()) {
+                $gatewayMessage = isset($body['message']) && is_string($body['message']) && trim($body['message']) !== ''
+                    ? trim($body['message'])
+                    : "HTTP {$poolResponse->status()}";
+
+                $results[$key] = [
+                    'ok' => false,
+                    'http_status' => $poolResponse->status(),
+                    'data' => null,
+                    'error' => $gatewayMessage,
+                ];
+
+                continue;
+            }
+
+            $data = isset($body['data']) && is_array($body['data']) ? $body['data'] : null;
+            if ($data === null || ! isset($data['status']) || ! is_string($data['status'])) {
+                $results[$key] = [
+                    'ok' => false,
+                    'http_status' => 502,
+                    'data' => null,
+                    'error' => 'Format respons status transaksi FCGateway Midtrans tidak valid.',
+                ];
+
+                continue;
+            }
+
+            $results[$key] = [
+                'ok' => true,
+                'http_status' => $poolResponse->status(),
+                'data' => $data,
+                'error' => null,
+            ];
+        }
+
+        return $results;
     }
 
     /**

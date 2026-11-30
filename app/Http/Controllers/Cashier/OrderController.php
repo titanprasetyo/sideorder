@@ -90,7 +90,7 @@ class OrderController extends Controller
      */
     private function getCashierData(string $dateFilter = 'today'): array
     {
-        $this->paymentService->expireOverduePendingPayments();
+        $this->paymentService->syncPendingFcGatewayPayments();
 
         $startOfToday = Carbon::today()->startOfDay();
         $endOfToday = Carbon::today()->endOfDay();
@@ -301,6 +301,29 @@ class OrderController extends Controller
             'success',
             "Pembayaran untuk Pesanan #{$order->order_number} berhasil dikonfirmasi!"
         );
+    }
+
+    /**
+     * Paksa cek & sinkronkan status pembayaran QRIS FCGateway langsung dari server gateway.
+     */
+    public function syncPayment(Request $request, Order $order): RedirectResponse|JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || (! $user->isCashier() && ! $user->isAdmin())) {
+            abort(403, 'Verifikasi status pembayaran hanya dapat dilakukan melalui operasional Kasir.');
+        }
+
+        $result = $this->paymentService->forceCheckOrderPaymentStatus($order);
+
+        $toastType = match ($result['status']) {
+            'paid' => 'success',
+            'already_paid', 'pending' => 'info',
+            default => 'error',
+        };
+
+        $httpStatus = in_array($result['status'], ['unavailable', 'not_applicable'], true) ? 422 : 200;
+
+        return $this->respondCashierAction($request, $toastType, $result['message'], $httpStatus);
     }
 
     /**

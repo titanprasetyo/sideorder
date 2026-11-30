@@ -28,6 +28,8 @@ class LocationSettingController extends Controller
      */
     public function edit(Request $request): Response
     {
+        $this->paymentService->syncPendingFcGatewayPayments();
+
         $setting = CafeSetting::current();
         $gatewayConfig = $this->paymentService->getPublicGatewayConfig();
 
@@ -358,5 +360,47 @@ class LocationSettingController extends Controller
         ]);
 
         return back()->with('success', 'Pengaturan sistem & operasional Café SIDE LINE berhasil disimpan.');
+    }
+
+    /**
+     * Paksa sinkronisasi semua transaksi QRIS FCGateway yang masih pending dari tab Payment Gateway.
+     */
+    public function syncPayments(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        if (! $user || ! $user->isAdmin()) {
+            abort(403);
+        }
+
+        if (! $this->paymentService->isFcGatewayConfigured()) {
+            return back()->with('error', 'Payment gateway FCGateway belum dikonfigurasi pada server.');
+        }
+
+        $summary = $this->paymentService->syncPendingFcGatewayPayments(true, 25);
+
+        if ($summary['checked'] === 0) {
+            return back()->with('info', 'Tidak ada transaksi QRIS FCGateway berstatus pending yang perlu disinkronkan.');
+        }
+
+        $parts = ["Dicek: {$summary['checked']}"];
+        if ($summary['settled'] > 0) {
+            $parts[] = "Lunas: {$summary['settled']}";
+        }
+        if ($summary['pending'] > 0) {
+            $parts[] = "Masih Pending: {$summary['pending']}";
+        }
+        if ($summary['expired'] > 0) {
+            $parts[] = "Kedaluwarsa: {$summary['expired']}";
+        }
+        if ($summary['failed'] > 0) {
+            $parts[] = "Gagal: {$summary['failed']}";
+        }
+        if ($summary['errors'] > 0) {
+            $parts[] = "Tidak Ditemukan/Error: {$summary['errors']}";
+        }
+
+        $type = $summary['settled'] > 0 ? 'success' : 'info';
+
+        return back()->with($type, 'Sinkronisasi QRIS FCGateway selesai ('.implode(' • ', $parts).').');
     }
 }

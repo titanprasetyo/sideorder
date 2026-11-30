@@ -43,6 +43,7 @@ return [
         'gateway' => strtoupper(trim((string) env('FCGATEWAY_GATEWAY', 'MIDTRANS'))),
         'payment_method' => strtoupper(trim((string) env('FCGATEWAY_PAYMENT_METHOD', 'QRIS'))),
         'timeout' => max(5, (int) env('FCGATEWAY_TIMEOUT', 15)),
+        'callback_url' => trim((string) env('FCGATEWAY_CALLBACK_URL', '')),
     ],
 
 ];

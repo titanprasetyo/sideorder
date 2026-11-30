@@ -789,6 +789,34 @@ class OrderController extends Controller
     }
 
     /**
+     * Cek paksa status pembayaran QRIS FCGateway langsung dari halaman status pesanan pelanggan.
+     */
+    public function syncPayment(Request $request, string $order_number): RedirectResponse|JsonResponse
+    {
+        $order = Order::where('order_number', $order_number)->firstOrFail();
+        $result = $this->paymentService->forceCheckOrderPaymentStatus($order);
+
+        $toastType = match ($result['status']) {
+            'paid' => 'success',
+            'already_paid', 'pending' => 'info',
+            default => 'error',
+        };
+
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            return response()->json([
+                'success' => ! in_array($result['status'], ['unavailable', 'not_applicable'], true),
+                'status' => $result['status'],
+                'status_type' => $toastType,
+                'message' => $result['message'],
+                'payment_status' => $result['order']->payment_status,
+                'order_status' => $result['order']->order_status,
+            ], in_array($result['status'], ['unavailable', 'not_applicable'], true) ? 422 : 200);
+        }
+
+        return back()->with($toastType, $result['message']);
+    }
+
+    /**
      * Mengganti pilihan metode pembayaran (Tunai <-> QRIS) atau membuat ulang tagihan QRIS FCGateway.
      */
     public function switchPaymentMethod(Request $request, string $order_number): RedirectResponse|JsonResponse|SymfonyResponse
