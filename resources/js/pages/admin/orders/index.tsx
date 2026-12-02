@@ -298,11 +298,21 @@ export default function AdminOrdersIndex({
                 params.set('page', String(orders.current_page));
 
             const res = await fetch(`/admin/orders/sync?${params.toString()}`, {
+                credentials: 'same-origin',
                 headers: {
                     Accept: 'application/json',
                     'X-Requested-With': 'XMLHttpRequest',
                 },
             });
+
+            if (res.status === 401) {
+                window.location.href = '/login';
+                return;
+            }
+            if (res.status === 419) {
+                window.location.reload();
+                return;
+            }
 
             if (res.ok) {
                 const data = await res.json();
@@ -347,6 +357,24 @@ export default function AdminOrdersIndex({
                 credentials: 'same-origin',
                 headers,
             });
+            if (res.status === 401) {
+                toast.error(
+                    'Sesi login telah berakhir. Mengarahkan ke halaman login...',
+                );
+                setTimeout(() => {
+                    window.location.href = '/login';
+                }, 1200);
+                return;
+            }
+            if (res.status === 419) {
+                toast.error(
+                    'Sesi keamanan kedaluwarsa. Memuat ulang halaman...',
+                );
+                setTimeout(() => {
+                    window.location.reload();
+                }, 1200);
+                return;
+            }
             const data = await res.json().catch(() => null);
             const message =
                 typeof data?.message === 'string' && data.message !== ''
@@ -366,7 +394,9 @@ export default function AdminOrdersIndex({
 
             await runBackgroundSync(false);
         } catch {
-            toast.error('Gagal menghubungi server untuk memeriksa status QRIS.');
+            toast.error(
+                'Gagal menghubungi server untuk memeriksa status QRIS.',
+            );
         } finally {
             setCheckingQrisOrderIds((prev) => {
                 if (!prev[order.id]) return prev;

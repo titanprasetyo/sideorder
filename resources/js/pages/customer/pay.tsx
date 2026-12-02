@@ -5,7 +5,6 @@ import {
     CaretDown,
     CaretUp,
     CheckCircle,
-    Clock,
     Copy,
     Money,
     QrCode,
@@ -210,13 +209,6 @@ export default function CustomerPayPage({
         }).format(Number.isFinite(numeric) ? numeric : 0);
 
         return `Rp ${formatted}`;
-    };
-
-    const formatCountdown = (seconds: number | null) => {
-        if (seconds === null) return null;
-        const mins = Math.floor(seconds / 60);
-        const secs = seconds % 60;
-        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
     };
 
     const triggerPaidTransition = useCallback(() => {
@@ -511,44 +503,25 @@ export default function CustomerPayPage({
                 title={`Pembayaran QRIS #${order.order_number} • SIDE LINE`}
             />
 
-            <div className="flex min-h-screen items-start justify-center bg-[#141413] font-sans selection:bg-[#C52828] selection:text-white md:py-6">
-                <div className="relative flex min-h-screen w-full max-w-md flex-col overflow-x-hidden bg-[#FAF8F4] pb-10 shadow-2xl sm:max-w-lg md:min-h-[92vh] md:rounded-2xl md:border-[8px] md:border-[#242321]">
+            <div className="flex min-h-dvh items-start justify-center bg-[#141413] font-sans selection:bg-[#C52828] selection:text-white md:py-6">
+                <div className="relative flex min-h-dvh w-full max-w-md flex-col overflow-x-hidden bg-[#FAF8F4] pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-lg md:min-h-[92vh] md:rounded-2xl md:border-[8px] md:border-[#242321]">
                     {/* Top Sticky Header */}
                     <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-[#EBE5DC] bg-[#FAF8F4]/95 px-4 py-3 backdrop-blur-xs">
                         <Link
                             href={`/order/status/${order.order_number}`}
-                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#E6DFD3] bg-[#F3EFE6] px-3 py-1.5 text-[11px] leading-none font-semibold whitespace-nowrap text-[#1A1A1A] transition hover:bg-[#EAE3D5]"
+                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[#E6DFD3] bg-[#F3EFE6] px-3 text-[12.5px] leading-none font-semibold whitespace-nowrap text-[#1A1A1A] transition hover:bg-[#EAE3D5]"
                         >
-                            <ArrowLeft weight="bold" className="size-3.5" />
-                            <span>Status &amp; Nota</span>
+                            <ArrowLeft weight="bold" className="size-4" />
+                            <span>Status Pesanan</span>
                         </Link>
 
-                        <div className="flex items-center gap-1.5">
-                            {localState === 'paying' &&
-                                remainingSeconds !== null && (
-                                    <span
-                                        className={cn(
-                                            'inline-flex items-center gap-1 rounded-[4px] border px-2 py-1.5 text-[10px] leading-none font-bold tabular-nums',
-                                            remainingSeconds <= 120
-                                                ? 'border-[#F5C6C4] bg-[#FDECEB] text-[#C52828]'
-                                                : 'border-[#F3D9B1] bg-[#FFF3E0] text-[#9A5B13]',
-                                        )}
-                                    >
-                                        <Clock
-                                            weight="bold"
-                                            className="size-3"
-                                        />
-                                        <span>
-                                            {remainingSeconds > 0
-                                                ? formatCountdown(
-                                                      remainingSeconds,
-                                                  )
-                                                : 'Habis'}
-                                        </span>
-                                    </span>
-                                )}
-
-                            <span className="rounded-[4px] bg-[#1A1A1A] px-2.5 py-1.5 text-[10px] leading-none font-bold whitespace-nowrap text-white">
+                        <div className="min-w-0 text-right">
+                            <span className="block text-[10.5px] font-semibold text-[#8C857B]">
+                                {localState === 'paid'
+                                    ? 'Pembayaran'
+                                    : 'Pembayaran QRIS'}
+                            </span>
+                            <span className="inline-block rounded-md bg-[#1A1A1A] px-2 py-1 text-[11px] leading-none font-bold whitespace-nowrap text-white">
                                 MEJA {order.table.table_number}
                             </span>
                         </div>
@@ -569,26 +542,26 @@ export default function CustomerPayPage({
                                     <span className="inline-block rounded-[4px] border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
                                         PEMBAYARAN LUNAS
                                     </span>
-                                    <h1 className="text-lg font-extrabold text-[#1A1A1A]">
+                                    <h1 className="text-xl font-extrabold break-words text-[#1A1A1A]">
                                         Terima Kasih, {order.customer_name}!
                                     </h1>
-                                    <p className="mx-auto max-w-xs text-xs leading-relaxed text-[#6E6A64]">
+                                    <p className="mx-auto max-w-xs text-[13px] leading-relaxed text-[#6E6A64]">
                                         Pembayaran QRIS Anda telah terverifikasi
                                         otomatis. Pesanan langsung diteruskan ke
                                         barista untuk diracik.
                                     </p>
                                 </div>
 
-                                <div className="space-y-2 rounded-xl border border-[#E8E2D9] bg-[#FAF8F4] p-4 text-left text-xs">
-                                    <div className="flex items-center justify-between">
+                                <div className="space-y-2.5 rounded-xl border border-[#E8E2D9] bg-[#FAF8F4] p-4 text-left text-[13px]">
+                                    <div className="flex items-start justify-between gap-3">
                                         <span className="text-[#6E6A64]">
                                             No. Pesanan
                                         </span>
-                                        <span className="font-mono font-bold text-[#1A1A1A]">
+                                        <span className="min-w-0 text-right font-mono font-bold break-all text-[#1A1A1A]">
                                             #{order.order_number}
                                         </span>
                                     </div>
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex items-start justify-between gap-3">
                                         <span className="text-[#6E6A64]">
                                             Meja
                                         </span>
@@ -596,7 +569,7 @@ export default function CustomerPayPage({
                                             Meja {order.table.table_number}
                                         </span>
                                     </div>
-                                    <div className="flex items-center justify-between border-t border-dashed border-[#E6DFD3] pt-2 text-sm font-extrabold">
+                                    <div className="flex items-center justify-between gap-3 border-t border-dashed border-[#E6DFD3] pt-2.5 text-[15px] font-extrabold">
                                         <span>Total Lunas</span>
                                         <span className="text-[#C52828] tabular-nums">
                                             {formatRupiah(order.total_amount)}
@@ -608,11 +581,11 @@ export default function CustomerPayPage({
                                     <Link
                                         href={`/order/status/${order.order_number}`}
                                         replace
-                                        className="flex h-11 w-full items-center justify-center rounded-xl bg-[#C52828] text-xs font-bold text-white shadow-[0_6px_18px_rgba(197,40,40,0.28)] transition hover:bg-[#B02222]"
+                                        className="flex h-12 w-full items-center justify-center rounded-xl bg-[#C52828] px-4 text-[14px] font-bold text-white shadow-[0_6px_18px_rgba(197,40,40,0.28)] transition hover:bg-[#B02222]"
                                     >
                                         Pantau Progres Barista Sekarang
                                     </Link>
-                                    <p className="text-[11px] text-[#8C857B] tabular-nums">
+                                    <p className="text-[12px] text-[#8C857B] tabular-nums">
                                         Otomatis membuka halaman status dalam{' '}
                                         <strong>
                                             {redirectCountdown} detik
@@ -623,110 +596,118 @@ export default function CustomerPayPage({
                             </div>
                         ) : (
                             <>
-                                {/* KARTU RINGKASAN TAGIHAN & ACCORDION MENU */}
-                                <div className="rounded-xl border border-[#E8E2D9] bg-[#FFFDFB] p-4 shadow-[0_2px_10px_rgba(26,26,26,0.03)]">
-                                    <div className="flex items-start justify-between gap-3">
-                                        <div>
-                                            <span className="block text-[10px] font-bold tracking-wider text-[#8C857B] uppercase">
-                                                {paymentSummary.hasPartialFollowup
-                                                    ? 'Sisa Tagihan Menu Tambahan'
-                                                    : 'Total Tagihan QRIS'}
-                                            </span>
-                                            <div className="mt-0.5 text-[22px] leading-tight font-black text-[#C52828] tabular-nums">
-                                                {formatRupiah(amountDue)}
-                                            </div>
-                                        </div>
-
-                                        <div className="text-right">
-                                            <div className="flex items-center justify-end gap-1 font-mono text-xs font-bold text-[#1A1A1A]">
-                                                <span>
+                                {/* KARTU RINGKASAN PESANAN & ACCORDION MENU */}
+                                <div className="rounded-2xl border border-[#E8E2D9] bg-[#FFFDFB] shadow-[0_2px_10px_rgba(26,26,26,0.03)]">
+                                    <div className="space-y-2.5 p-4">
+                                        <div className="flex items-start justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <span className="block text-[11.5px] font-semibold text-[#7C756B]">
+                                                    No. Pesanan
+                                                </span>
+                                                <span className="block font-mono text-[14px] font-bold break-all text-[#1A1A1A]">
                                                     #{order.order_number}
                                                 </span>
-                                                <button
-                                                    type="button"
-                                                    onClick={copyOrderNumber}
-                                                    className="cursor-pointer text-[#8C857B] transition hover:text-[#1A1A1A]"
-                                                    title="Salin nomor pesanan"
-                                                >
-                                                    <Copy
-                                                        weight="bold"
-                                                        className="size-3.5"
-                                                    />
-                                                </button>
                                             </div>
                                             <button
                                                 type="button"
-                                                onClick={() =>
-                                                    setShowOrderDetails(
-                                                        (prev) => !prev,
-                                                    )
-                                                }
-                                                className="mt-1 inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#4A2C18] hover:text-[#C52828]"
+                                                onClick={copyOrderNumber}
+                                                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#E6DFD3] bg-[#F7F4EE] px-2.5 text-[11.5px] font-semibold text-[#4A2C18] transition hover:bg-[#EFE9DF]"
+                                                title="Salin nomor pesanan"
                                             >
-                                                <Receipt
-                                                    weight="duotone"
+                                                <Copy
+                                                    weight="bold"
                                                     className="size-3.5"
                                                 />
-                                                <span>
-                                                    {activeItems.reduce(
-                                                        (acc, it) =>
-                                                            acc + it.quantity,
-                                                        0,
-                                                    )}{' '}
-                                                    item •{' '}
-                                                    {showOrderDetails
-                                                        ? 'Tutup'
-                                                        : 'Rincian'}
-                                                </span>
-                                                {showOrderDetails ? (
-                                                    <CaretUp
-                                                        weight="bold"
-                                                        className="size-3"
-                                                    />
-                                                ) : (
-                                                    <CaretDown
-                                                        weight="bold"
-                                                        className="size-3"
-                                                    />
-                                                )}
+                                                Salin
                                             </button>
                                         </div>
-                                    </div>
 
-                                    {activeSession?.gateway_reference_id && (
-                                        <div className="mt-2.5 flex items-center justify-between border-t border-dashed border-[#EBE5DC] pt-2 text-[10.5px] text-[#6E6A64]">
-                                            <span>
-                                                Pemesan:{' '}
-                                                <strong className="text-[#1A1A1A]">
+                                        <div className="grid grid-cols-2 gap-2 text-[12px]">
+                                            <div className="min-w-0 rounded-lg bg-[#F7F4EE] px-2.5 py-2">
+                                                <span className="block text-[10.5px] text-[#7C756B]">
+                                                    Pemesan
+                                                </span>
+                                                <span className="block truncate font-bold text-[#1A1A1A]">
                                                     {order.customer_name}
-                                                </strong>
-                                            </span>
-                                            <span className="font-mono">
-                                                Ref:{' '}
-                                                <strong className="text-[#3F3A34]">
+                                                </span>
+                                            </div>
+                                            <div className="min-w-0 rounded-lg bg-[#F7F4EE] px-2.5 py-2">
+                                                <span className="block text-[10.5px] text-[#7C756B]">
+                                                    {paymentSummary.hasPartialFollowup
+                                                        ? 'Sisa tagihan'
+                                                        : 'Total tagihan'}
+                                                </span>
+                                                <span className="block truncate font-bold text-[#C52828] tabular-nums">
+                                                    {formatRupiah(amountDue)}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        {activeSession?.gateway_reference_id && (
+                                            <p className="text-[11px] break-all text-[#8C857B]">
+                                                Ref. pembayaran:{' '}
+                                                <span className="font-mono font-semibold text-[#3F3A34]">
                                                     {
                                                         activeSession.gateway_reference_id
                                                     }
-                                                </strong>
-                                            </span>
-                                        </div>
-                                    )}
+                                                </span>
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setShowOrderDetails(
+                                                (prev) => !prev,
+                                            )
+                                        }
+                                        aria-expanded={showOrderDetails}
+                                        className="flex w-full cursor-pointer items-center justify-between gap-2 border-t border-[#EBE5DC] px-4 py-3 text-[12.5px] font-semibold text-[#4A2C18] transition hover:bg-[#F7F4EE]"
+                                    >
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <Receipt
+                                                weight="duotone"
+                                                className="size-4"
+                                            />
+                                            {showOrderDetails
+                                                ? 'Sembunyikan rincian'
+                                                : 'Lihat rincian'}{' '}
+                                            (
+                                            {activeItems.reduce(
+                                                (acc, it) => acc + it.quantity,
+                                                0,
+                                            )}{' '}
+                                            item)
+                                        </span>
+                                        {showOrderDetails ? (
+                                            <CaretUp
+                                                weight="bold"
+                                                className="size-4 shrink-0"
+                                            />
+                                        ) : (
+                                            <CaretDown
+                                                weight="bold"
+                                                className="size-4 shrink-0"
+                                            />
+                                        )}
+                                    </button>
 
                                     {showOrderDetails && (
-                                        <div className="mt-3 space-y-2 border-t border-[#EBE5DC] pt-3 text-xs">
+                                        <div className="space-y-2.5 border-t border-[#EBE5DC] px-4 py-3 text-[12.5px]">
                                             {activeItems.map((item) => (
                                                 <div
                                                     key={item.id}
-                                                    className="flex items-start justify-between gap-2"
+                                                    className="flex items-start justify-between gap-3"
                                                 >
                                                     <div className="min-w-0">
-                                                        <span className="font-bold text-[#1A1A1A]">
+                                                        <span className="font-bold break-words text-[#1A1A1A]">
                                                             {item.quantity}x{' '}
                                                             {item.menu_name}
                                                         </span>
                                                         {item.options.length >
                                                             0 && (
-                                                            <p className="text-[10.5px] text-[#6E6A64]">
+                                                            <p className="text-[11.5px] break-words text-[#6E6A64]">
                                                                 {item.options
                                                                     .map(
                                                                         (o) =>
@@ -745,23 +726,23 @@ export default function CustomerPayPage({
                                             ))}
 
                                             {paymentSummary.hasPartialFollowup && (
-                                                <div className="space-y-1 border-t border-dashed border-[#E6DFD3] pt-2 text-[11px]">
-                                                    <div className="flex justify-between font-semibold text-emerald-700">
+                                                <div className="space-y-1.5 border-t border-dashed border-[#E6DFD3] pt-2.5 text-[12px]">
+                                                    <div className="flex justify-between gap-3 font-semibold text-emerald-700">
                                                         <span>
-                                                            Sudah Dibayar
-                                                            Sebelumnya
+                                                            Sudah dibayar
+                                                            sebelumnya
                                                         </span>
-                                                        <span className="tabular-nums">
+                                                        <span className="shrink-0 tabular-nums">
                                                             {formatRupiah(
                                                                 paymentSummary.settledAmount,
                                                             )}
                                                         </span>
                                                     </div>
-                                                    <div className="flex justify-between font-bold text-[#C52828]">
+                                                    <div className="flex justify-between gap-3 font-bold text-[#C52828]">
                                                         <span>
-                                                            Sisa Tagihan Ini
+                                                            Sisa tagihan ini
                                                         </span>
-                                                        <span className="tabular-nums">
+                                                        <span className="shrink-0 tabular-nums">
                                                             {formatRupiah(
                                                                 amountDue,
                                                             )}
@@ -786,17 +767,17 @@ export default function CustomerPayPage({
                                         </div>
 
                                         <div className="space-y-1">
-                                            <span className="inline-block rounded-[4px] bg-[#FDECEB] px-2.5 py-0.5 text-[10px] font-bold text-[#C52828]">
+                                            <span className="inline-block rounded-md bg-[#FDECEB] px-2.5 py-1 text-[11px] font-bold text-[#C52828]">
                                                 {localState === 'cancelled'
                                                     ? 'PEMBAYARAN BELUM SELESAI'
                                                     : 'SESI QRIS KEDALUWARSA'}
                                             </span>
-                                            <h2 className="text-base font-extrabold text-[#1A1A1A]">
+                                            <h2 className="text-lg font-extrabold text-[#1A1A1A]">
                                                 {localState === 'cancelled'
                                                     ? 'Pembayaran Dibatalkan'
                                                     : 'Waktu Pembayaran QRIS Habis'}
                                             </h2>
-                                            <p className="mx-auto max-w-xs text-xs leading-relaxed text-[#6E6A64]">
+                                            <p className="mx-auto max-w-xs text-[13px] leading-relaxed text-[#6E6A64]">
                                                 Pesanan Anda tetap tersimpan
                                                 aman. Anda dapat membuat tagihan
                                                 QRIS baru langsung di sini atau
@@ -813,7 +794,7 @@ export default function CustomerPayPage({
                                                     onClick={
                                                         handleRegenerateQris
                                                     }
-                                                    className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#C52828] px-4 text-xs font-bold text-white shadow-[0_4px_14px_rgba(197,40,40,0.28)] transition hover:bg-[#B02222] disabled:opacity-50"
+                                                    className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#C52828] px-4 text-[14px] font-bold text-white shadow-[0_4px_14px_rgba(197,40,40,0.28)] transition hover:bg-[#B02222] disabled:opacity-50"
                                                 >
                                                     <QrCode
                                                         weight="bold"
@@ -832,7 +813,7 @@ export default function CustomerPayPage({
                                                     type="button"
                                                     disabled={isSwitchingCash}
                                                     onClick={handleSwitchToCash}
-                                                    className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#E6DFD3] bg-[#F3EFE6] px-4 text-xs font-bold text-[#4A2C18] transition hover:bg-[#EAE3D5] disabled:opacity-50"
+                                                    className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#E6DFD3] bg-[#F3EFE6] px-4 text-[13px] font-bold text-[#4A2C18] transition hover:bg-[#EAE3D5] disabled:opacity-50"
                                                 >
                                                     <Money
                                                         weight="bold"
@@ -854,7 +835,7 @@ export default function CustomerPayPage({
                                                         false,
                                                     )
                                                 }
-                                                className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 text-[11.5px] font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-wait disabled:opacity-60"
+                                                className="flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 text-[13px] font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-wait disabled:opacity-60"
                                             >
                                                 <ArrowsClockwise
                                                     weight="bold"
@@ -880,80 +861,74 @@ export default function CustomerPayPage({
                                             amountDue={amountDue}
                                             session={activeSession}
                                             formatRupiah={formatRupiah}
+                                            remainingSeconds={remainingSeconds}
                                         />
 
                                         {/* Live Status Monitor & Quick Controls */}
                                         <div className="space-y-2.5">
-                                            <div className="flex items-center justify-center gap-2 rounded-xl border border-[#EBE5DC] bg-[#F3EFE6] px-3.5 py-2.5 text-[11px] font-medium text-[#5E5850]">
+                                            <div className="flex items-center justify-center gap-2 rounded-xl border border-[#EBE5DC] bg-[#F3EFE6] px-3.5 py-3 text-center text-[12px] leading-snug font-medium text-[#5E5850]">
                                                 <ArrowsClockwise
                                                     weight="bold"
-                                                    className="size-3.5 animate-spin text-[#C52828]"
+                                                    className="size-4 shrink-0 animate-spin text-[#C52828]"
                                                 />
                                                 <span>
-                                                    Memantau pembayaran secara
-                                                    otomatis (
-                                                    {paymentGateway?.label ??
-                                                        activeSession.gateway_label}
-                                                    )
+                                                    Menunggu pembayaran •
+                                                    dicek otomatis
                                                 </span>
                                             </div>
 
-                                            <div
-                                                className={cn(
-                                                    'grid gap-2',
-                                                    paymentPolicy.allow_cash
-                                                        ? 'grid-cols-2'
-                                                        : 'grid-cols-1',
-                                                )}
+                                            <button
+                                                type="button"
+                                                disabled={isCheckingPayment}
+                                                onClick={() =>
+                                                    void handleCheckPaymentStatus(
+                                                        false,
+                                                    )
+                                                }
+                                                className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-[14px] font-bold text-white shadow-[0_6px_16px_rgba(5,150,105,0.25)] transition hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-wait disabled:opacity-70"
                                             >
-                                                <button
-                                                    type="button"
-                                                    disabled={isCheckingPayment}
-                                                    onClick={() =>
-                                                        void handleCheckPaymentStatus(
-                                                            false,
-                                                        )
-                                                    }
-                                                    className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-wait disabled:opacity-60"
-                                                >
+                                                {isCheckingPayment ? (
                                                     <ArrowsClockwise
                                                         weight="bold"
-                                                        className={cn(
-                                                            'size-3.5 text-emerald-700',
-                                                            isCheckingPayment &&
-                                                                'animate-spin',
-                                                        )}
+                                                        className="size-4.5 shrink-0 animate-spin"
+                                                    />
+                                                ) : (
+                                                    <CheckCircle
+                                                        weight="bold"
+                                                        className="size-4.5 shrink-0"
+                                                    />
+                                                )}
+                                                <span>
+                                                    {isCheckingPayment
+                                                        ? 'Mengecek pembayaran...'
+                                                        : 'Saya Sudah Bayar'}
+                                                </span>
+                                            </button>
+
+                                            {paymentPolicy.allow_cash && (
+                                                <button
+                                                    type="button"
+                                                    disabled={isSwitchingCash}
+                                                    onClick={handleSwitchToCash}
+                                                    className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#E6DFD3] bg-[#FFFDFB] px-4 text-[13px] font-bold text-[#4A2C18] transition hover:bg-[#F3EFE6] disabled:opacity-50"
+                                                >
+                                                    <Money
+                                                        weight="bold"
+                                                        className="size-4 shrink-0"
                                                     />
                                                     <span>
-                                                        {isCheckingPayment
-                                                            ? 'Mengecek...'
-                                                            : 'Sudah Bayar? Cek'}
+                                                        {isSwitchingCash
+                                                            ? 'Mengalihkan...'
+                                                            : 'Ganti ke Tunai di Kasir'}
                                                     </span>
                                                 </button>
+                                            )}
 
-                                                {paymentPolicy.allow_cash && (
-                                                    <button
-                                                        type="button"
-                                                        disabled={
-                                                            isSwitchingCash
-                                                        }
-                                                        onClick={
-                                                            handleSwitchToCash
-                                                        }
-                                                        className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#E6DFD3] bg-[#FFFDFB] px-3 text-xs font-bold text-[#4A2C18] transition hover:bg-[#F3EFE6] disabled:opacity-50"
-                                                    >
-                                                        <Money
-                                                            weight="bold"
-                                                            className="size-4"
-                                                        />
-                                                        <span>
-                                                            {isSwitchingCash
-                                                                ? 'Mengalihkan...'
-                                                                : 'Ganti Tunai'}
-                                                        </span>
-                                                    </button>
-                                                )}
-                                            </div>
+                                            <p className="px-2 text-center text-[11px] leading-snug text-[#8C857B]">
+                                                Diproses oleh{' '}
+                                                {paymentGateway?.label ??
+                                                    activeSession.gateway_label}
+                                            </p>
                                         </div>
                                     </>
                                 )}

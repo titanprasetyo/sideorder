@@ -540,7 +540,7 @@ export default function OrderStatusPage({
                               : hasPartialPayment
                                 ? 'Menu tambahan berhasil masuk ke pesanan. Silakan selesaikan pembayaran tambahan.'
                                 : order.payment_method === 'qris'
-                                  ? 'Buka halaman pembayaran QRIS di bawah ini untuk menyelesaikan pembayaran agar pesanan segera diracik barista.'
+                                  ? 'Tampilkan kode QRIS di bawah ini untuk menyelesaikan pembayaran langsung di SideOrder agar pesanan segera diracik barista.'
                                   : 'Pesanan Anda sudah masuk. Silakan bayar tunai di kasir untuk mulai diracik.',
                     badgeStyle: isPendingExpired
                         ? 'bg-[#FDECEB] text-[#C52828] border border-[#F5C6C4]'
@@ -972,7 +972,7 @@ export default function OrderStatusPage({
                                                     onClick={
                                                         handleSwitchOrRetryQris
                                                     }
-                                                    className="flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#C52828] px-4 text-xs font-bold text-white shadow-xs transition hover:bg-[#B02222] disabled:opacity-50"
+                                                    className="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#C52828] px-4 text-xs font-bold text-white shadow-xs transition hover:bg-[#B02222] disabled:opacity-50 sm:flex-1"
                                                 >
                                                     <QrCode
                                                         weight="bold"
@@ -991,7 +991,7 @@ export default function OrderStatusPage({
                                                     type="button"
                                                     onClick={handleSwitchToCash}
                                                     className={cn(
-                                                        'flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-bold transition',
+                                                        'flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-bold transition sm:flex-1',
                                                         paymentPolicy.allow_digital
                                                             ? 'border border-[#E6DFD3] bg-[#F3EFE6] text-[#4A2C18] hover:bg-[#EBE5DC]'
                                                             : 'bg-[#C52828] text-white shadow-xs hover:bg-[#B02222]',
@@ -1111,7 +1111,7 @@ export default function OrderStatusPage({
                                         latestDigitalPayment?.qr_string ? (
                                             <Link
                                                 href={`/order/pay/${order.order_number}`}
-                                                className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#C52828] px-4 text-xs font-bold text-white shadow-[0_4px_12px_rgba(197,40,40,0.25)] transition hover:bg-[#B02222]"
+                                                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[#C52828] px-4 text-xs font-bold text-white shadow-[0_4px_12px_rgba(197,40,40,0.25)] transition hover:bg-[#B02222] sm:flex-1"
                                             >
                                                 <QrCode
                                                     weight="bold"
@@ -1129,7 +1129,7 @@ export default function OrderStatusPage({
                                                 onClick={
                                                     handleSwitchOrRetryQris
                                                 }
-                                                className="flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#C52828] px-4 text-xs font-bold text-white shadow-[0_4px_12px_rgba(197,40,40,0.25)] transition hover:bg-[#B02222] disabled:opacity-50"
+                                                className="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#C52828] px-4 text-xs font-bold text-white shadow-[0_4px_12px_rgba(197,40,40,0.25)] transition hover:bg-[#B02222] disabled:opacity-50 sm:flex-1"
                                             >
                                                 <QrCode
                                                     weight="bold"
@@ -1148,12 +1148,12 @@ export default function OrderStatusPage({
                                                 type="button"
                                                 onClick={handleSwitchToCash}
                                                 className={cn(
-                                                    'flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-bold transition',
+                                                    'flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-bold transition sm:w-auto',
                                                     latestDigitalPayment?.checkout_url ||
                                                         latestDigitalPayment?.qr_string ||
                                                         paymentPolicy.allow_digital
                                                         ? 'border border-[#E6DFD3] bg-[#F3EFE6] text-[#4A2C18] hover:bg-[#EBE5DC]'
-                                                        : 'flex-1 bg-[#C52828] text-white shadow-[0_4px_12px_rgba(197,40,40,0.25)] hover:bg-[#B02222]',
+                                                        : 'bg-[#C52828] text-white shadow-[0_4px_12px_rgba(197,40,40,0.25)] hover:bg-[#B02222] sm:flex-1',
                                                 )}
                                             >
                                                 <Money

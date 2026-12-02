@@ -228,8 +228,22 @@ class FcGatewayClient
                 'endpoint' => $endpoint,
                 'status' => $response->status(),
                 'order_id' => $payload['order_id'] ?? null,
+                'amount' => $payload['amount'] ?? null,
                 'message' => $gatewayMessage,
+                'errors' => $body['errors'] ?? null,
             ]);
+
+            $errorsText = isset($body['errors']) ? json_encode($body['errors']) : '';
+            $isMinAmountError = str_contains(strtolower($gatewayMessage), 'validation.min')
+                || (is_string($errorsText) && str_contains(strtolower($errorsText), 'validation.min'))
+                || (isset($payload['amount']) && is_numeric($payload['amount']) && (float) $payload['amount'] < 1000 && $response->status() === 422);
+
+            if ($isMinAmountError) {
+                throw new PaymentGatewayException(
+                    'Nominal pembayaran QRIS di bawah batas minimal FCGateway (minimal Rp 1.000). Silakan tambah menu atau pilih bayar Tunai di Kasir.',
+                    422
+                );
+            }
 
             throw new PaymentGatewayException(
                 "FCGateway Midtrans menolak pembuatan tagihan ({$gatewayMessage}). Silakan coba lagi atau bayar Tunai di Kasir.",

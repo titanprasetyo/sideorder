@@ -424,6 +424,38 @@ export default function CashierOrdersIndex({
     );
     const soundEnabledRef = useRef<boolean>(soundEnabled);
     const searchInputRef = useRef<HTMLInputElement>(null);
+    const sessionExpiredTriggeredRef = useRef(false);
+
+    const handleSessionExpiredResponse = (status: number): boolean => {
+        if (status !== 401 && status !== 419) {
+            return false;
+        }
+
+        if (sessionExpiredTriggeredRef.current) {
+            return true;
+        }
+
+        sessionExpiredTriggeredRef.current = true;
+        abortActiveSync();
+
+        if (status === 401) {
+            toast.error(
+                'Sesi login kasir telah berakhir. Mengarahkan ke halaman login...',
+            );
+            setTimeout(() => {
+                window.location.href = '/login';
+            }, 1200);
+        } else {
+            toast.error(
+                'Sesi keamanan kedaluwarsa (419). Memuat ulang halaman...',
+            );
+            setTimeout(() => {
+                window.location.reload();
+            }, 1200);
+        }
+
+        return true;
+    };
 
     const abortActiveSync = () => {
         if (pollAbortControllerRef.current) {
@@ -818,6 +850,10 @@ export default function CashierOrdersIndex({
                     },
                 );
 
+                if (handleSessionExpiredResponse(response.status)) {
+                    isCancelled = true;
+                    return;
+                }
                 if (!response.ok) throw new Error('Sync failed');
                 const data = await response.json();
 
@@ -870,6 +906,7 @@ export default function CashierOrdersIndex({
                     'X-Requested-With': 'XMLHttpRequest',
                 },
             });
+            if (handleSessionExpiredResponse(res.status)) return;
             if (!res.ok) throw new Error('Sinkronisasi gagal.');
             const data = await res.json();
             updateStateFromIncoming(data);
@@ -897,6 +934,10 @@ export default function CashierOrdersIndex({
                     body: JSON.stringify({ date: dateFilter }),
                 },
             );
+
+            if (handleSessionExpiredResponse(response.status)) {
+                return;
+            }
 
             const data = await response.json().catch(() => null);
 
@@ -1285,18 +1326,21 @@ export default function CashierOrdersIndex({
                     },
                 );
 
+                if (handleSessionExpiredResponse(res.status)) {
+                    optimisticLocksRef.current.delete(targetOrderId);
+                    setLocalOrders((prev) =>
+                        prev.map((o) =>
+                            o.id === targetOrderId
+                                ? { ...o, order_status: oldStatus }
+                                : o,
+                        ),
+                    );
+                    return;
+                }
+
                 const data = await res.json().catch(() => null);
 
                 if (!res.ok || data?.success === false) {
-                    if (res.status === 419) {
-                        toast.error(
-                            'Sesi login telah kedaluwarsa (CSRF token mismatch). Memuat ulang halaman...',
-                        );
-                        setTimeout(() => {
-                            window.location.reload();
-                        }, 1500);
-                        return;
-                    }
                     const errMsg =
                         data?.message || 'Gagal mengubah status pesanan.';
                     throw new Error(errMsg);
@@ -1577,17 +1621,13 @@ export default function CashierOrdersIndex({
                     },
                 );
 
+                if (handleSessionExpiredResponse(res.status)) {
+                    optimisticLocksRef.current.delete(orderId);
+                    return;
+                }
+
                 const data = await res.json().catch(() => null);
                 if (!res.ok || data?.success === false) {
-                    if (res.status === 419) {
-                        toast.error(
-                            'Sesi login telah kedaluwarsa (CSRF token mismatch). Memuat ulang halaman...',
-                        );
-                        setTimeout(() => {
-                            window.location.reload();
-                        }, 1500);
-                        return;
-                    }
                     throw new Error(
                         data?.message || 'Gagal memproses pembayaran.',
                     );
@@ -1763,17 +1803,15 @@ export default function CashierOrdersIndex({
                         },
                     );
 
+                    if (handleSessionExpiredResponse(res.status)) {
+                        if (optimisticOrderStatus !== prevOrderStatus) {
+                            optimisticLocksRef.current.delete(orderId);
+                        }
+                        return;
+                    }
+
                     const data = await res.json().catch(() => null);
                     if (!res.ok || data?.success === false) {
-                        if (res.status === 419) {
-                            toast.error(
-                                'Sesi login telah kedaluwarsa (CSRF token mismatch). Memuat ulang halaman...',
-                            );
-                            setTimeout(() => {
-                                window.location.reload();
-                            }, 1500);
-                            return;
-                        }
                         throw new Error(
                             data?.message ||
                                 'Gagal memperbarui status pengantaran menu.',

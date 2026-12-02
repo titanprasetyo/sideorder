@@ -3289,10 +3289,10 @@ export default function CustomerOrder({
                     {/* MODAL 2: KERANJANG BELANJA & CHECKOUT PESANAN                             */}
                     {/* ========================================================================= */}
                     <Dialog open={isCartOpen} onOpenChange={setIsCartOpen}>
-                        <DialogContent className="flex max-h-[86dvh] w-[calc(100%-1.5rem)] max-w-[356px] flex-col gap-0 overflow-hidden rounded-2xl border border-[#E8E2D8] bg-[#FAF8F4] p-0 font-sans shadow-2xl sm:max-w-[400px] [&>button:last-child]:hidden">
+                        <DialogContent className="flex max-h-[92dvh] w-[calc(100%-1rem)] max-w-[420px] flex-col gap-0 overflow-hidden rounded-2xl border border-[#E8E2D8] bg-[#FAF8F4] p-0 font-sans shadow-2xl sm:max-w-[440px] [&>button:last-child]:hidden">
                             <form
                                 onSubmit={handleCheckout}
-                                className="flex h-full max-h-[86dvh] flex-col overflow-hidden"
+                                className="flex h-full max-h-[92dvh] min-h-0 flex-col overflow-hidden"
                             >
                                 {/* Header Modal Keranjang (Sticky Top) */}
                                 <div className="z-20 flex shrink-0 items-start justify-between gap-2.5 border-b border-[#EBE5DC] bg-[#FAF8F4] px-3.5 pt-3.5 pb-2.5 sm:px-4">
@@ -3311,7 +3311,7 @@ export default function CustomerOrder({
                                                 MEJA {table.table_number}
                                             </span>
                                         </div>
-                                        <DialogDescription className="text-[11px] leading-snug font-normal text-[#6E6A64]">
+                                        <DialogDescription className="text-[12px] leading-snug font-normal text-[#6E6A64]">
                                             Periksa kembali ukuran, jumlah, dan
                                             catatan sebelum pesanan diteruskan
                                             ke barista.
@@ -3332,7 +3332,7 @@ export default function CustomerOrder({
                                 </div>
 
                                 {/* Body Konten Keranjang & Checkout (Scrollable) */}
-                                <div className="flex-1 space-y-3 overflow-x-hidden overflow-y-auto p-3.5 sm:p-4">
+                                <div className="min-h-0 flex-1 space-y-3.5 overflow-x-hidden overflow-y-auto overscroll-contain p-3.5 sm:p-4">
                                     {/* Daftar Item di Keranjang */}
                                     <div className="space-y-1.5">
                                         <div className="flex items-center justify-between">
@@ -3554,7 +3554,7 @@ export default function CustomerOrder({
                                         <div className="space-y-1">
                                             <label
                                                 htmlFor="cust_name"
-                                                className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#1A1A1A]"
+                                                className="flex items-center gap-1.5 text-[13px] font-bold text-[#1A1A1A]"
                                             >
                                                 <PhUser
                                                     weight="bold"
@@ -3579,9 +3579,9 @@ export default function CustomerOrder({
                                                 placeholder="Contoh: Budi, Titan, dsb."
                                                 required
                                                 autoFocus
-                                                className="h-9 w-full rounded-xl border border-[#E4DCD0] bg-[#F7F4EE] px-3 text-[11.5px] font-medium text-[#1A1A1A] transition outline-none placeholder:text-[#8C857B] focus:border-[#C52828] focus:bg-white"
+                                                className="h-11 w-full rounded-xl border border-[#E4DCD0] bg-[#F7F4EE] px-3.5 text-base font-medium text-[#1A1A1A] transition outline-none placeholder:text-[#8C857B] focus:border-[#C52828] focus:bg-white"
                                             />
-                                            <p className="pl-0.5 text-[10px] text-[#7C756B]">
+                                            <p className="pl-0.5 text-[11px] text-[#7C756B]">
                                                 Nama ini akan dipanggil saat
                                                 pesanan siap disajikan.
                                             </p>
@@ -3590,7 +3590,7 @@ export default function CustomerOrder({
                                         <div className="space-y-1">
                                             <label
                                                 htmlFor="order_notes"
-                                                className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#1A1A1A]"
+                                                className="flex items-center gap-1.5 text-[13px] font-bold text-[#1A1A1A]"
                                             >
                                                 <PencilSimpleLine
                                                     weight="regular"
@@ -3611,7 +3611,7 @@ export default function CustomerOrder({
                                                     )
                                                 }
                                                 placeholder="Misal: Sendok garpu dipisah, sedotan kertas..."
-                                                className="h-9 w-full rounded-xl border border-[#E4DCD0] bg-[#F7F4EE] px-3 text-[11.5px] font-normal text-[#1A1A1A] transition outline-none placeholder:text-[#8C857B] focus:border-[#C52828] focus:bg-white"
+                                                className="h-11 w-full rounded-xl border border-[#E4DCD0] bg-[#F7F4EE] px-3.5 text-base font-normal text-[#1A1A1A] transition outline-none placeholder:text-[#8C857B] focus:border-[#C52828] focus:bg-white"
                                             />
                                         </div>
                                     </div>
@@ -3619,322 +3619,389 @@ export default function CustomerOrder({
                                     <div className="h-px w-full bg-[#EBE5DC]" />
 
                                     {/* METODE PEMBAYARAN */}
-                                    <div className="space-y-2">
-                                        <div className="flex items-center justify-between">
-                                            <Label className="text-[11px] font-bold text-[#1A1A1A]">
-                                                Metode Pembayaran
+                                    <div className="space-y-2.5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <Label className="text-[13px] font-bold text-[#1A1A1A]">
+                                                Pilih Metode Pembayaran
                                             </Label>
-                                            <span className="rounded-md bg-[#FDECEB] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#C52828]">
-                                                {!hasAnyPaymentMethod
-                                                    ? 'Nonaktif'
-                                                    : paymentMethod === 'qris'
-                                                      ? 'QRIS Online'
-                                                      : 'Tunai di Kasir'}
-                                            </span>
+                                            {hasAnyPaymentMethod && (
+                                                <span className="shrink-0 rounded-full bg-[#FDECEB] px-2 py-0.5 text-[10.5px] font-bold text-[#C52828]">
+                                                    {paymentMethod === 'qris'
+                                                        ? 'QRIS'
+                                                        : 'Tunai'}
+                                                </span>
+                                            )}
                                         </div>
 
                                         {!hasAnyPaymentMethod ? (
-                                            <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-[#C52828]">
-                                                Metode pembayaran sedang
-                                                dinonaktifkan oleh pengelola
-                                                kafe. Silakan hubungi kasir.
+                                            <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3 text-[12px] leading-relaxed font-semibold text-[#C52828]">
+                                                <WarningCircle
+                                                    weight="fill"
+                                                    className="mt-0.5 size-4 shrink-0"
+                                                />
+                                                <span>
+                                                    Metode pembayaran sedang
+                                                    dinonaktifkan oleh pengelola
+                                                    kafe. Silakan hubungi kasir.
+                                                </span>
                                             </div>
                                         ) : (
                                             <div
-                                                className={cn(
-                                                    'grid gap-2',
-                                                    paymentPolicy.allow_cash &&
-                                                        paymentPolicy.allow_digital
-                                                        ? 'grid-cols-2'
-                                                        : 'grid-cols-1',
-                                                )}
+                                                role="radiogroup"
+                                                aria-label="Metode pembayaran"
+                                                className="space-y-2"
                                             >
-                                                {paymentPolicy.allow_cash && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setPaymentMethod(
-                                                                'cash',
-                                                            )
-                                                        }
-                                                        className={cn(
-                                                            'relative flex cursor-pointer flex-col justify-between rounded-xl border-[1.5px] bg-white p-2.5 text-left transition',
-                                                            paymentMethod ===
-                                                                'cash'
-                                                                ? 'border-[#C52828] shadow-xs'
-                                                                : 'border-[#E6DFD3] hover:border-[#C52828]/50',
-                                                        )}
-                                                    >
-                                                        {paymentMethod ===
-                                                            'cash' && (
-                                                            <span className="absolute top-1.5 right-1.5 flex size-3.5 items-center justify-center rounded-full bg-[#C52828] text-white">
-                                                                <Check
-                                                                    weight="bold"
-                                                                    className="size-2"
-                                                                />
-                                                            </span>
-                                                        )}
-
-                                                        <div className="flex items-center gap-2 pr-4">
-                                                            <div
-                                                                className={cn(
-                                                                    'flex size-7 shrink-0 items-center justify-center rounded-lg',
-                                                                    paymentMethod ===
-                                                                        'cash'
-                                                                        ? 'bg-[#C52828] text-white'
-                                                                        : 'bg-[#F3EFE6] text-[#4A2C18]',
-                                                                )}
-                                                            >
-                                                                <Money
-                                                                    weight="bold"
-                                                                    className="size-4"
-                                                                />
-                                                            </div>
-                                                            <div className="min-w-0">
-                                                                <div className="text-[11.5px] leading-tight font-bold text-[#1A1A1A]">
-                                                                    Tunai di
-                                                                    Kasir
-                                                                </div>
-                                                                <div className="mt-0.5 text-[9.5px] font-medium text-[#7C756B]">
-                                                                    Bayar
-                                                                    langsung di
-                                                                    meja kasir.
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    </button>
-                                                )}
-
                                                 {paymentPolicy.allow_digital && (
                                                     <button
                                                         type="button"
+                                                        role="radio"
+                                                        aria-checked={
+                                                            paymentMethod ===
+                                                            'qris'
+                                                        }
                                                         onClick={() =>
                                                             setPaymentMethod(
                                                                 'qris',
                                                             )
                                                         }
                                                         className={cn(
-                                                            'relative flex cursor-pointer flex-col justify-between rounded-xl border-[1.5px] bg-white p-2.5 text-left transition',
+                                                            'flex w-full cursor-pointer items-center gap-3 rounded-xl border-2 bg-white p-3 text-left transition active:scale-[0.99]',
                                                             paymentMethod ===
                                                                 'qris'
-                                                                ? 'border-[#C52828] shadow-xs'
-                                                                : 'border-[#E6DFD3] hover:border-[#C52828]/50',
+                                                                ? 'border-[#C52828] bg-[#FFF8F7] shadow-[0_4px_14px_rgba(197,40,40,0.10)]'
+                                                                : 'border-[#E6DFD3] hover:border-[#C52828]/40',
                                                         )}
                                                     >
-                                                        {paymentMethod ===
-                                                            'qris' && (
-                                                            <span className="absolute top-1.5 right-1.5 flex size-3.5 items-center justify-center rounded-full bg-[#C52828] text-white">
+                                                        <div
+                                                            className={cn(
+                                                                'flex size-10 shrink-0 items-center justify-center rounded-xl transition',
+                                                                paymentMethod ===
+                                                                    'qris'
+                                                                    ? 'bg-[#C52828] text-white'
+                                                                    : 'bg-[#F3EFE6] text-[#4A2C18]',
+                                                            )}
+                                                        >
+                                                            <QrCode
+                                                                weight="bold"
+                                                                className="size-5"
+                                                            />
+                                                        </div>
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <span className="text-[13.5px] leading-tight font-bold text-[#1A1A1A]">
+                                                                    QRIS
+                                                                </span>
+                                                                <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9.5px] leading-none font-bold text-emerald-700">
+                                                                    Lunas otomatis
+                                                                </span>
+                                                            </div>
+                                                            <p className="mt-1 text-[11.5px] leading-snug text-[#6E6A64]">
+                                                                Scan pakai
+                                                                GoPay, OVO,
+                                                                DANA, ShopeePay,
+                                                                atau m-Banking.
+                                                            </p>
+                                                        </div>
+                                                        <span
+                                                            className={cn(
+                                                                'flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition',
+                                                                paymentMethod ===
+                                                                    'qris'
+                                                                    ? 'border-[#C52828] bg-[#C52828] text-white'
+                                                                    : 'border-[#D6CEC2] bg-white',
+                                                            )}
+                                                        >
+                                                            {paymentMethod ===
+                                                                'qris' && (
                                                                 <Check
                                                                     weight="bold"
-                                                                    className="size-2"
+                                                                    className="size-3"
                                                                 />
-                                                            </span>
-                                                        )}
+                                                            )}
+                                                        </span>
+                                                    </button>
+                                                )}
 
-                                                        <div className="flex items-center gap-2 pr-4">
-                                                            <div
-                                                                className={cn(
-                                                                    'flex size-7 shrink-0 items-center justify-center rounded-lg',
-                                                                    paymentMethod ===
-                                                                        'qris'
-                                                                        ? 'bg-[#C52828] text-white'
-                                                                        : 'bg-[#F3EFE6] text-[#4A2C18]',
-                                                                )}
-                                                            >
-                                                                <QrCode
-                                                                    weight="bold"
-                                                                    className="size-4"
-                                                                />
-                                                            </div>
-                                                            <div className="min-w-0">
-                                                                <div className="text-[11.5px] leading-tight font-bold text-[#1A1A1A]">
-                                                                    QRIS Online
-                                                                </div>
-                                                                <div className="mt-0.5 text-[9.5px] font-medium text-[#7C756B]">
-                                                                    Scan QRIS,
-                                                                    lunas
-                                                                    otomatis.
-                                                                </div>
-                                                            </div>
+                                                {paymentPolicy.allow_cash && (
+                                                    <button
+                                                        type="button"
+                                                        role="radio"
+                                                        aria-checked={
+                                                            paymentMethod ===
+                                                            'cash'
+                                                        }
+                                                        onClick={() =>
+                                                            setPaymentMethod(
+                                                                'cash',
+                                                            )
+                                                        }
+                                                        className={cn(
+                                                            'flex w-full cursor-pointer items-center gap-3 rounded-xl border-2 bg-white p-3 text-left transition active:scale-[0.99]',
+                                                            paymentMethod ===
+                                                                'cash'
+                                                                ? 'border-[#C52828] bg-[#FFF8F7] shadow-[0_4px_14px_rgba(197,40,40,0.10)]'
+                                                                : 'border-[#E6DFD3] hover:border-[#C52828]/40',
+                                                        )}
+                                                    >
+                                                        <div
+                                                            className={cn(
+                                                                'flex size-10 shrink-0 items-center justify-center rounded-xl transition',
+                                                                paymentMethod ===
+                                                                    'cash'
+                                                                    ? 'bg-[#C52828] text-white'
+                                                                    : 'bg-[#F3EFE6] text-[#4A2C18]',
+                                                            )}
+                                                        >
+                                                            <Money
+                                                                weight="bold"
+                                                                className="size-5"
+                                                            />
                                                         </div>
+                                                        <div className="min-w-0 flex-1">
+                                                            <span className="block text-[13.5px] leading-tight font-bold text-[#1A1A1A]">
+                                                                Tunai di Kasir
+                                                            </span>
+                                                            <p className="mt-1 text-[11.5px] leading-snug text-[#6E6A64]">
+                                                                Sebutkan nama
+                                                                pemesan dan
+                                                                bayar langsung
+                                                                di kasir.
+                                                            </p>
+                                                        </div>
+                                                        <span
+                                                            className={cn(
+                                                                'flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition',
+                                                                paymentMethod ===
+                                                                    'cash'
+                                                                    ? 'border-[#C52828] bg-[#C52828] text-white'
+                                                                    : 'border-[#D6CEC2] bg-white',
+                                                            )}
+                                                        >
+                                                            {paymentMethod ===
+                                                                'cash' && (
+                                                                <Check
+                                                                    weight="bold"
+                                                                    className="size-3"
+                                                                />
+                                                            )}
+                                                        </span>
                                                     </button>
                                                 )}
                                             </div>
                                         )}
 
                                         {/* Info Box */}
-                                        <div className="rounded-xl border border-[#E6DFD3] bg-[#F7F4EE] p-2 text-[10.5px] text-[#3F3A34]">
-                                            <div className="flex items-center gap-1.5 font-bold text-[#1A1A1A]">
-                                                {paymentMethod === 'qris' ? (
-                                                    <QrCode
-                                                        weight="bold"
-                                                        className="size-3 text-[#C52828]"
-                                                    />
-                                                ) : (
-                                                    <Money
-                                                        weight="bold"
-                                                        className="size-3 text-[#4A2C18]"
-                                                    />
-                                                )}
-                                                <span>
-                                                    {paymentMethod === 'qris'
-                                                        ? activeOrder
-                                                            ? `Digabung ke Pesanan #${activeOrder.order_number} (QRIS In-App)`
-                                                            : 'Pembayaran QRIS Langsung di SideOrder'
-                                                        : activeOrder
-                                                          ? `Digabung ke Pesanan #${activeOrder.order_number} (Tunai)`
-                                                          : 'Pembayaran Tunai di Meja Kasir'}
-                                                </span>
+                                        {hasAnyPaymentMethod && (
+                                            <div className="flex items-start gap-2.5 rounded-xl border border-[#E6DFD3] bg-[#F7F4EE] p-3">
+                                                <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#C52828]">
+                                                    {paymentMethod ===
+                                                    'qris' ? (
+                                                        <QrCode
+                                                            weight="bold"
+                                                            className="size-4"
+                                                        />
+                                                    ) : (
+                                                        <Money
+                                                            weight="bold"
+                                                            className="size-4 text-[#4A2C18]"
+                                                        />
+                                                    )}
+                                                </div>
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="text-[12px] leading-snug font-bold break-words text-[#1A1A1A]">
+                                                        {paymentMethod ===
+                                                        'qris'
+                                                            ? activeOrder
+                                                                ? `Ditambahkan ke Pesanan #${activeOrder.order_number}`
+                                                                : 'Kode QRIS tampil setelah pesanan dikirim'
+                                                            : activeOrder
+                                                              ? `Ditambahkan ke Pesanan #${activeOrder.order_number}`
+                                                              : 'Bayar di kasir setelah pesanan dikirim'}
+                                                    </p>
+                                                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#6E6A64]">
+                                                        {paymentMethod ===
+                                                        'qris'
+                                                            ? 'Scan kode QRIS di halaman berikutnya. Status lunas terdeteksi otomatis, lalu pesanan langsung diproses barista.'
+                                                            : 'Sebutkan nama pemesan di kasir untuk menyelesaikan pembayaran tunai.'}
+                                                    </p>
+                                                </div>
                                             </div>
-                                            <p className="mt-0.5 text-[10px] leading-snug text-[#7C756B]">
-                                                {paymentMethod === 'qris'
-                                                    ? 'Setelah checkout, layar pembayaran QRIS tampil langsung di dalam SideOrder tanpa berpindah ke situs lain dan otomatis terverifikasi lunas.'
-                                                    : 'Setelah kirim, silakan sebutkan nama pemesan di meja kasir untuk menyelesaikan pembayaran.'}
-                                            </p>
-                                        </div>
+                                        )}
                                     </div>
+
+                                    {/* Ringkasan Tagihan Gabungan (di area scroll agar footer tetap ringkas) */}
+                                    {activeOrder && (
+                                        <>
+                                            <div className="h-px w-full bg-[#EBE5DC]" />
+                                            <div className="space-y-2 rounded-xl border border-[#E8E2D9] bg-white p-3 text-[12px]">
+                                                <p className="text-[13px] font-bold text-[#1A1A1A]">
+                                                    Ringkasan Tagihan
+                                                </p>
+                                                <div className="flex items-start justify-between gap-3 text-[#6E6A64]">
+                                                    <span className="min-w-0 break-words">
+                                                        Tagihan sebelumnya (#
+                                                        {
+                                                            activeOrder.order_number
+                                                        }
+                                                        )
+                                                    </span>
+                                                    <span className="shrink-0 font-semibold text-[#1A1A1A] tabular-nums">
+                                                        {formatRupiah(
+                                                            activeOrder.total_amount,
+                                                        )}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center justify-between gap-3 font-semibold text-[#3F3A34]">
+                                                    <span>
+                                                        Menu baru (
+                                                        {totalCartItems} item)
+                                                    </span>
+                                                    <span className="shrink-0 font-bold text-[#C52828] tabular-nums">
+                                                        +
+                                                        {formatRupiah(
+                                                            totalCartPrice,
+                                                        )}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center justify-between gap-3 border-t border-[#EBE5DC] pt-2 text-[13px] font-bold text-[#1A1A1A]">
+                                                    <span>Total gabungan</span>
+                                                    <span className="shrink-0 text-[#C52828] tabular-nums">
+                                                        {formatRupiah(
+                                                            activeOrder.total_amount +
+                                                                totalCartPrice,
+                                                        )}
+                                                    </span>
+                                                </div>
+                                                {activeOrder.settled_amount >
+                                                    0 && (
+                                                    <div className="space-y-1.5 border-t border-dashed border-[#E6DFD3] pt-2">
+                                                        <div className="flex items-center justify-between gap-3 font-semibold text-emerald-700">
+                                                            <span>
+                                                                Sudah dibayar
+                                                            </span>
+                                                            <span className="shrink-0 tabular-nums">
+                                                                −
+                                                                {formatRupiah(
+                                                                    activeOrder.settled_amount,
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex items-center justify-between gap-3 font-bold text-[#C52828]">
+                                                            <span>
+                                                                Sisa tagihan
+                                                            </span>
+                                                            <span className="shrink-0 tabular-nums">
+                                                                {formatRupiah(
+                                                                    Math.max(
+                                                                        0,
+                                                                        activeOrder.total_amount +
+                                                                            totalCartPrice -
+                                                                            activeOrder.settled_amount,
+                                                                    ),
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </>
+                                    )}
                                 </div>
 
                                 {/* Sticky Footer Checkout Action Bar */}
-                                <div className="z-20 shrink-0 space-y-1.5 border-t border-[#EBE5DC] bg-[#FAF8F4]/98 p-2.5 shadow-[0_-4px_16px_rgba(0,0,0,0.04)] backdrop-blur-md sm:p-3">
-                                    {activeOrder && (
-                                        <div className="space-y-1 rounded-xl border border-[#E8E2D9] bg-white p-2 text-[11px]">
-                                            <div className="flex items-center justify-between text-[#7C756B]">
-                                                <span>
-                                                    Tagihan Sebelumnya (#
-                                                    {activeOrder.order_number})
-                                                </span>
-                                                <span className="font-semibold text-[#1A1A1A] tabular-nums">
-                                                    {formatRupiah(
-                                                        activeOrder.total_amount,
-                                                    )}
-                                                </span>
-                                            </div>
-                                            <div className="flex items-center justify-between font-semibold text-[#3F3A34]">
-                                                <span>
-                                                    Menu Baru ({totalCartItems}{' '}
-                                                    item)
-                                                </span>
-                                                <span className="font-bold text-[#C52828] tabular-nums">
-                                                    +
-                                                    {formatRupiah(
-                                                        totalCartPrice,
-                                                    )}
-                                                </span>
-                                            </div>
-                                            <div className="flex items-center justify-between border-t border-[#EBE5DC] pt-1 text-[11.5px] font-bold text-[#1A1A1A]">
-                                                <span>Total Gabungan</span>
-                                                <span className="text-xs font-bold text-[#C52828] tabular-nums sm:text-[13px]">
-                                                    {formatRupiah(
-                                                        activeOrder.total_amount +
-                                                            totalCartPrice,
-                                                    )}
-                                                </span>
-                                            </div>
-                                            {activeOrder.settled_amount > 0 && (
-                                                <div className="space-y-0.5 border-t border-dashed border-[#E6DFD3] pt-1 text-[10.5px]">
-                                                    <div className="flex items-center justify-between font-semibold text-emerald-700">
-                                                        <span>
-                                                            Sudah Dibayar
-                                                        </span>
-                                                        <span className="tabular-nums">
-                                                            {formatRupiah(
-                                                                activeOrder.settled_amount,
-                                                            )}
-                                                        </span>
-                                                    </div>
-                                                    <div className="flex items-center justify-between font-bold text-[#C52828]">
-                                                        <span>
-                                                            Sisa Tagihan
-                                                            Tambahan
-                                                        </span>
-                                                        <span className="tabular-nums">
-                                                            {formatRupiah(
-                                                                Math.max(
-                                                                    0,
-                                                                    activeOrder.total_amount +
-                                                                        totalCartPrice -
-                                                                        activeOrder.settled_amount,
-                                                                ),
-                                                            )}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-
-                                    <div className="flex items-center gap-2">
-                                        <div className="min-w-0 pr-1">
-                                            <span className="block text-[9px] font-bold tracking-wider text-[#7C756B] uppercase">
+                                <div className="z-20 shrink-0 border-t border-[#EBE5DC] bg-[#FFFDFB] px-3.5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-6px_18px_rgba(0,0,0,0.05)] sm:px-4">
+                                    <div className="mb-2.5 flex items-end justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <span className="block text-[11px] font-semibold text-[#7C756B]">
                                                 {activeOrder &&
                                                 activeOrder.settled_amount > 0
-                                                    ? 'Sisa Bayar'
-                                                    : 'Total'}
+                                                    ? 'Sisa yang harus dibayar'
+                                                    : activeOrder
+                                                      ? 'Total gabungan'
+                                                      : `Total (${totalCartItems} item)`}
                                             </span>
-                                            <span className="block text-sm leading-tight font-black whitespace-nowrap text-[#C52828] tabular-nums sm:text-[15px]">
+                                            <span className="block text-lg leading-tight font-black text-[#C52828] tabular-nums">
                                                 {formatRupiah(
-                                                    activeOrder &&
-                                                        activeOrder.settled_amount >
-                                                            0
-                                                        ? Math.max(
-                                                              0,
-                                                              activeOrder.total_amount +
-                                                                  totalCartPrice -
-                                                                  activeOrder.settled_amount,
-                                                          )
+                                                    activeOrder
+                                                        ? activeOrder.settled_amount >
+                                                          0
+                                                            ? Math.max(
+                                                                  0,
+                                                                  activeOrder.total_amount +
+                                                                      totalCartPrice -
+                                                                      activeOrder.settled_amount,
+                                                              )
+                                                            : activeOrder.total_amount +
+                                                              totalCartPrice
                                                         : totalCartPrice,
                                                 )}
                                             </span>
                                         </div>
+                                        {hasAnyPaymentMethod && (
+                                            <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#E6DFD3] bg-[#F7F4EE] px-2 py-1 text-[11px] font-bold text-[#4A2C18]">
+                                                {paymentMethod === 'qris' ? (
+                                                    <QrCode
+                                                        weight="bold"
+                                                        className="size-3.5 text-[#C52828]"
+                                                    />
+                                                ) : (
+                                                    <Money
+                                                        weight="bold"
+                                                        className="size-3.5"
+                                                    />
+                                                )}
+                                                {paymentMethod === 'qris'
+                                                    ? 'QRIS'
+                                                    : 'Tunai'}
+                                            </span>
+                                        )}
+                                    </div>
 
-                                        <button
-                                            type="submit"
-                                            disabled={
-                                                isSubmitting ||
-                                                cart.length === 0 ||
-                                                !hasAnyPaymentMethod
-                                            }
-                                            className="flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#C52828] px-3 text-[11.5px] font-bold text-white shadow-[0_4px_12px_rgba(197,40,40,0.25)] transition hover:bg-[#B02222] active:scale-[0.99] disabled:opacity-50"
-                                        >
-                                            {isSubmitting ? (
+                                    <button
+                                        type="submit"
+                                        disabled={
+                                            isSubmitting ||
+                                            cart.length === 0 ||
+                                            !hasAnyPaymentMethod
+                                        }
+                                        className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#C52828] px-4 text-[14px] font-bold text-white shadow-[0_6px_16px_rgba(197,40,40,0.28)] transition hover:bg-[#B02222] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        {isSubmitting ? (
+                                            <>
+                                                <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-white/40 border-t-white" />
                                                 <span>
                                                     {paymentMethod === 'qris'
                                                         ? 'Menyiapkan QRIS...'
                                                         : 'Mengirim Pesanan...'}
                                                 </span>
-                                            ) : (
-                                                <>
-                                                    {paymentMethod ===
-                                                    'qris' ? (
-                                                        <QrCode
-                                                            weight="bold"
-                                                            className="size-3.5 shrink-0"
-                                                        />
-                                                    ) : (
-                                                        <Money
-                                                            weight="bold"
-                                                            className="size-3.5 shrink-0"
-                                                        />
-                                                    )}
-                                                    <span className="truncate">
-                                                        {paymentMethod ===
-                                                        'qris'
-                                                            ? activeOrder
-                                                                ? `Bayar QRIS (#${activeOrder.order_number})`
-                                                                : 'Bayar QRIS'
-                                                            : activeOrder
-                                                              ? `Kirim (#${activeOrder.order_number})`
-                                                              : 'Kirim Pesanan'}
-                                                    </span>
-                                                    <PhArrowRight
+                                            </>
+                                        ) : (
+                                            <>
+                                                {paymentMethod === 'qris' ? (
+                                                    <QrCode
                                                         weight="bold"
-                                                        className="size-3 shrink-0"
+                                                        className="size-4.5 shrink-0"
                                                     />
-                                                </>
-                                            )}
-                                        </button>
-                                    </div>
+                                                ) : (
+                                                    <Money
+                                                        weight="bold"
+                                                        className="size-4.5 shrink-0"
+                                                    />
+                                                )}
+                                                <span>
+                                                    {paymentMethod === 'qris'
+                                                        ? 'Lanjut Bayar QRIS'
+                                                        : activeOrder
+                                                          ? 'Tambahkan ke Pesanan'
+                                                          : 'Kirim Pesanan'}
+                                                </span>
+                                                <PhArrowRight
+                                                    weight="bold"
+                                                    className="size-4 shrink-0"
+                                                />
+                                            </>
+                                        )}
+                                    </button>
                                 </div>
                             </form>
                         </DialogContent>
