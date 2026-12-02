@@ -22,6 +22,10 @@ Route::get('order/stock-sync', [CustomerOrderController::class, 'stockSync'])->n
 Route::post('order/checkout', [CustomerOrderController::class, 'checkout'])
     ->middleware('throttle:60,1')
     ->name('order.checkout');
+Route::get('order/pay/{order_number}', [CustomerOrderController::class, 'pay'])->name('order.pay');
+Route::get('order/payment-status/{order_number}', [CustomerOrderController::class, 'paymentStatus'])
+    ->middleware('throttle:120,1')
+    ->name('order.payment-status');
 Route::get('order/status/{order_number}', [CustomerOrderController::class, 'status'])->name('order.status');
 Route::post('order/sync-payment/{order_number}', [CustomerOrderController::class, 'syncPayment'])
     ->middleware('throttle:30,1')
@@ -29,6 +33,13 @@ Route::post('order/sync-payment/{order_number}', [CustomerOrderController::class
 Route::post('order/switch-payment-method/{order_number}', [CustomerOrderController::class, 'switchPaymentMethod'])
     ->middleware('throttle:60,1')
     ->name('order.switch-payment-method');
+
+// RUTE RETURN / CANCEL URL & SHORT LINK PEMBAYARAN FCGATEWAY (Tetap di Ekosistem SideOrder)
+Route::get('checkout/success', [CustomerOrderController::class, 'paymentSuccess'])->name('checkout.success');
+Route::get('checkout/cancel', [CustomerOrderController::class, 'paymentCancel'])->name('checkout.cancel');
+Route::get('p/{short_code}', [CustomerOrderController::class, 'resolveShortLink'])
+    ->where('short_code', '[A-Za-z0-9_-]{4,64}')
+    ->name('order.payment-shortlink');
 
 // Rute Dashboard Autentikasi Staf (Admin diarahkan ke Dashboard Terpadu, Kasir otomatis dialihkan ke Pesanan Masuk)
 Route::middleware(['auth'])->group(function () {

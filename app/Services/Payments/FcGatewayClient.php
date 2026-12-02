@@ -91,6 +91,40 @@ class FcGatewayClient
         return route('webhooks.fcgateway');
     }
 
+    /**
+     * Base domain kustom SideOrder untuk ditempel di field "Custom Payment Link Base Domain" portal FCGateway.
+     */
+    public function customPaymentBaseDomain(): string
+    {
+        $configured = rtrim(trim((string) config('services.fcgateway.custom_domain', '')), '/');
+        if ($configured !== '' && filter_var($configured, FILTER_VALIDATE_URL) !== false) {
+            return $configured;
+        }
+
+        $appUrl = rtrim(trim((string) config('app.url', '')), '/');
+        if ($appUrl !== '' && filter_var($appUrl, FILTER_VALIDATE_URL) !== false) {
+            return $appUrl;
+        }
+
+        return rtrim(url('/'), '/');
+    }
+
+    /**
+     * Return URL (Redirect Pembayaran Sukses) untuk portal FCGateway.
+     */
+    public function returnUrl(): string
+    {
+        return route('checkout.success');
+    }
+
+    /**
+     * Cancel URL (Redirect Pembayaran Batal/Gagal) untuk portal FCGateway.
+     */
+    public function cancelUrl(): string
+    {
+        return route('checkout.cancel');
+    }
+
     public function isWebhookPubliclyReachable(): bool
     {
         $url = $this->webhookEndpointUrl();
@@ -162,6 +196,7 @@ class FcGatewayClient
         try {
             $response = Http::acceptJson()
                 ->asJson()
+                ->connectTimeout(min(4, $this->timeout()))
                 ->timeout($this->timeout())
                 ->withHeaders([
                     'X-Api-Key' => $this->apiKey(),
@@ -258,6 +293,7 @@ class FcGatewayClient
 
         try {
             $response = Http::acceptJson()
+                ->connectTimeout(min(4, $this->timeout()))
                 ->timeout($this->timeout())
                 ->withHeaders([
                     'X-Api-Key' => $this->apiKey(),
@@ -344,6 +380,7 @@ class FcGatewayClient
                 $endpoint = $baseUrl.'/api/v1/fc/payments/'.rawurlencode($lookupId).'/status';
                 $pool->as((string) $key)
                     ->acceptJson()
+                    ->connectTimeout(min(3, $effectiveTimeout))
                     ->timeout($effectiveTimeout)
                     ->withHeaders([
                         'X-Api-Key' => $apiKey,
@@ -435,6 +472,7 @@ class FcGatewayClient
 
         try {
             $response = Http::acceptJson()
+                ->connectTimeout(3)
                 ->timeout(min(8, $this->timeout()))
                 ->withHeaders([
                     'X-Api-Key' => $this->apiKey(),

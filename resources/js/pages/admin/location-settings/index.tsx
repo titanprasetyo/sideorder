@@ -81,6 +81,9 @@ interface GatewayConfigInfo {
     mode: string;
     supported_channels: string[];
     webhook_endpoint: string | null;
+    custom_payment_base_domain?: string | null;
+    return_url?: string | null;
+    cancel_url?: string | null;
 }
 
 interface GatewayStats {
@@ -991,7 +994,7 @@ export default function LocationSettingsPage({
                                                     setAllowDigitalPayment
                                                 }
                                                 label="Izinkan Pembayaran Digital (QRIS Midtrans — FCGateway)"
-                                                description="Pelanggan memilih QRIS saat checkout, diarahkan ke halaman bayar Midtrans Snap via FCGateway, lalu lunas otomatis lewat webhook HMAC."
+                                                description="Pelanggan memilih QRIS saat checkout, membayar langsung di halaman SideOrder (/order/pay), lalu lunas otomatis lewat webhook HMAC & auto-sync."
                                             />
                                             {!allowDigitalPayment && (
                                                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 text-xs text-emerald-950">
@@ -1142,58 +1145,96 @@ export default function LocationSettingsPage({
                                     </div>
 
                                     {gatewayConfig?.webhook_endpoint && (
-                                        <div className="rounded-xl border border-[#EFE5CF] bg-[#FAF6EC] p-3 text-xs">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="text-[10px] font-bold text-[#78716C] uppercase">
-                                                    URL Webhook (Pasang di
-                                                    Portal FCGateway)
+                                        <div className="space-y-2.5 rounded-xl border border-[#EFE5CF] bg-[#FAF6EC] p-3.5 text-xs">
+                                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8DFC8] pb-2">
+                                                <span className="text-[10.5px] font-extrabold text-[#5B4126] uppercase">
+                                                    Konfigurasi 4 URL Portal
+                                                    FCGateway (Siap Salin)
                                                 </span>
-                                                <div className="flex items-center gap-1.5">
-                                                    <StatusPill
-                                                        tone={
-                                                            gatewayConfig.is_webhook_configured
-                                                                ? 'success'
-                                                                : 'warning'
-                                                        }
-                                                    >
-                                                        {gatewayConfig.is_webhook_configured
-                                                            ? 'HMAC Aktif'
-                                                            : 'Secret Kosong'}
-                                                    </StatusPill>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            void navigator.clipboard.writeText(
-                                                                gatewayConfig.webhook_endpoint ??
-                                                                    '',
-                                                            );
-                                                            toast.success(
-                                                                'URL Webhook disalin ke clipboard.',
-                                                            );
-                                                        }}
-                                                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E8DFC8] bg-white px-2 py-0.5 text-[10px] font-bold text-[#5B4126] hover:bg-[#F5EEDC]"
-                                                    >
-                                                        <Copy className="size-3" />
-                                                        Salin
-                                                    </button>
-                                                </div>
+                                                <StatusPill
+                                                    tone={
+                                                        gatewayConfig.is_webhook_configured
+                                                            ? 'success'
+                                                            : 'warning'
+                                                    }
+                                                >
+                                                    {gatewayConfig.is_webhook_configured
+                                                        ? 'HMAC Aktif'
+                                                        : 'Secret Kosong'}
+                                                </StatusPill>
                                             </div>
-                                            <p className="mt-1 font-mono text-[11px] break-all text-[#18181B]">
-                                                {gatewayConfig.webhook_endpoint}
-                                            </p>
-                                            <p className="mt-1 text-[10.5px] text-[#78716C]">
-                                                Tempel URL HTTPS publik ini pada
-                                                menu{' '}
-                                                <strong>
-                                                    Portal FCGateway → Kelola di
-                                                    Pengaturan → Default Webhook
-                                                    URL
-                                                </strong>
-                                                .
-                                            </p>
+
+                                            {[
+                                                {
+                                                    label: '1. Webhook Notification URL (Aplikasi Mitra)',
+                                                    value: gatewayConfig.webhook_endpoint,
+                                                    hint: 'Menerima HTTP POST callback status transaksi beserta header HMAC X-FC-Signature.',
+                                                },
+                                                ...(gatewayConfig.custom_payment_base_domain
+                                                    ? [
+                                                          {
+                                                              label: '2. Custom Payment Link Base Domain (Opsional)',
+                                                              value: gatewayConfig.custom_payment_base_domain,
+                                                              hint: 'SideOrder menyediakan rute /p/{short_code} untuk langsung membuka halaman bayar in-app.',
+                                                          },
+                                                      ]
+                                                    : []),
+                                                ...(gatewayConfig.return_url
+                                                    ? [
+                                                          {
+                                                              label: '3. Return URL (Redirect Pembayaran Sukses)',
+                                                              value: gatewayConfig.return_url,
+                                                              hint: 'Otomatis memverifikasi status lunas ke FCGateway lalu mengarahkan ke status pesanan.',
+                                                          },
+                                                      ]
+                                                    : []),
+                                                ...(gatewayConfig.cancel_url
+                                                    ? [
+                                                          {
+                                                              label: '4. Cancel URL (Redirect Pembayaran Batal/Gagal)',
+                                                              value: gatewayConfig.cancel_url,
+                                                              hint: 'Menampilkan halaman pemulihan SideOrder (Buat QRIS Baru / Alihkan ke Tunai).',
+                                                          },
+                                                      ]
+                                                    : []),
+                                            ].map((entry) => (
+                                                <div
+                                                    key={entry.label}
+                                                    className="rounded-lg border border-[#E8DFC8] bg-white p-2.5"
+                                                >
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="text-[10px] font-bold text-[#78716C] uppercase">
+                                                            {entry.label}
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                void navigator.clipboard.writeText(
+                                                                    entry.value ??
+                                                                        '',
+                                                                );
+                                                                toast.success(
+                                                                    `${entry.label} disalin ke clipboard.`,
+                                                                );
+                                                            }}
+                                                            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#E8DFC8] bg-[#FAF6EC] px-2 py-0.5 text-[10px] font-bold text-[#5B4126] hover:bg-[#F5EEDC]"
+                                                        >
+                                                            <Copy className="size-3" />
+                                                            Salin
+                                                        </button>
+                                                    </div>
+                                                    <p className="mt-1 font-mono text-[11px] font-semibold break-all text-[#18181B]">
+                                                        {entry.value}
+                                                    </p>
+                                                    <p className="mt-0.5 text-[10px] text-[#78716C]">
+                                                        {entry.hint}
+                                                    </p>
+                                                </div>
+                                            ))}
+
                                             {gatewayConfig.is_webhook_public ===
                                                 false && (
-                                                <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/90 px-2.5 py-2 text-[10.5px] leading-relaxed text-amber-900">
+                                                <div className="rounded-lg border border-amber-200 bg-amber-50/90 px-2.5 py-2 text-[10.5px] leading-relaxed text-amber-900">
                                                     <strong>
                                                         Mode Lokal Terdeteksi
                                                         (Auto-Sync Polling
@@ -1207,8 +1248,8 @@ export default function LocationSettingsPage({
                                                     memeriksa status transaksi
                                                     ke server FCGateway setiap
                                                     beberapa detik melalui panel
-                                                    Kasir, Admin, dan Status
-                                                    Pelanggan.
+                                                    Kasir, Admin, dan Halaman
+                                                    Bayar Pelanggan.
                                                 </div>
                                             )}
                                         </div>
@@ -1298,7 +1339,9 @@ export default function LocationSettingsPage({
                                                                     };
                                                                 }
                                                             )?.flash;
-                                                            if (flash?.success) {
+                                                            if (
+                                                                flash?.success
+                                                            ) {
                                                                 toast.success(
                                                                     flash.success,
                                                                 );

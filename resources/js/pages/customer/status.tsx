@@ -1,7 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowLeft,
-    ArrowSquareOut,
     ArrowsClockwise,
     Check,
     CheckCircle,
@@ -1036,7 +1035,7 @@ export default function OrderStatusPage({
                                     )}
                                 </div>
                             ) : order.payment_method === 'qris' ? (
-                                /* 2C: Pembayaran QRIS Pending -> Arahkan ke Checkout Page FCGateway */
+                                /* 2C: Pembayaran QRIS Pending -> Buka Halaman Bayar In-App SideOrder */
                                 <div className="space-y-3.5 rounded-xl border-[1.5px] border-[#C52828] bg-[#FFFDFB] p-5 shadow-[0_4px_16px_rgba(197,40,40,0.06)]">
                                     <div className="flex items-center justify-between gap-2">
                                         <div className="flex min-w-0 items-center gap-2.5">
@@ -1048,17 +1047,19 @@ export default function OrderStatusPage({
                                             </div>
                                             <div className="min-w-0">
                                                 <span className="block text-[14px] leading-snug font-bold text-[#1A1A1A]">
-                                                    {latestDigitalPayment?.checkout_url
+                                                    {latestDigitalPayment?.checkout_url ||
+                                                    latestDigitalPayment?.qr_string
                                                         ? 'Menunggu Pembayaran QRIS'
                                                         : paymentPolicy.allow_digital
                                                           ? 'Lanjutkan Pembayaran QRIS'
                                                           : 'Pembayaran Digital Tidak Aktif'}
                                                 </span>
                                                 <span className="block text-[11px] text-[#6E6A64]">
-                                                    {latestDigitalPayment?.checkout_url
-                                                        ? 'Buka halaman pembayaran QRIS untuk scan & bayar'
+                                                    {latestDigitalPayment?.checkout_url ||
+                                                    latestDigitalPayment?.qr_string
+                                                        ? 'Tampilkan kode QRIS langsung di halaman SideOrder'
                                                         : paymentPolicy.allow_digital
-                                                          ? 'Tekan tombol di bawah untuk membuka halaman pembayaran QRIS'
+                                                          ? 'Tekan tombol di bawah untuk menampilkan QRIS di SideOrder'
                                                           : 'Silakan alihkan tagihan ini ke Tunai di Kasir'}
                                                 </span>
                                             </div>
@@ -1097,30 +1098,30 @@ export default function OrderStatusPage({
                                             )}
                                         </div>
                                         <p className="mt-1.5 text-[11px] leading-relaxed text-[#6E6A64]">
-                                            Halaman pembayaran akan membuka
-                                            Midtrans Snap QRIS. Status pesanan
-                                            otomatis berubah menjadi{' '}
+                                            Pembayaran QRIS dilakukan langsung
+                                            di dalam halaman SideOrder. Status
+                                            pesanan otomatis berubah menjadi{' '}
                                             <strong>LUNAS</strong> segera
                                             setelah pembayaran terverifikasi.
                                         </p>
                                     </div>
 
                                     <div className="flex flex-col gap-2 sm:flex-row">
-                                        {latestDigitalPayment?.checkout_url ? (
-                                            <a
-                                                href={
-                                                    latestDigitalPayment.checkout_url
-                                                }
+                                        {latestDigitalPayment?.checkout_url ||
+                                        latestDigitalPayment?.qr_string ? (
+                                            <Link
+                                                href={`/order/pay/${order.order_number}`}
                                                 className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#C52828] px-4 text-xs font-bold text-white shadow-[0_4px_12px_rgba(197,40,40,0.25)] transition hover:bg-[#B02222]"
                                             >
-                                                <ArrowSquareOut
+                                                <QrCode
                                                     weight="bold"
                                                     className="size-4"
                                                 />
                                                 <span>
-                                                    Buka Halaman Pembayaran QRIS
+                                                    Tampilkan QRIS &amp; Bayar
+                                                    di Sini
                                                 </span>
-                                            </a>
+                                            </Link>
                                         ) : paymentPolicy.allow_digital ? (
                                             <button
                                                 type="button"
@@ -1137,7 +1138,7 @@ export default function OrderStatusPage({
                                                 <span>
                                                     {isGeneratingQris
                                                         ? 'Menyiapkan QRIS...'
-                                                        : 'Buat Halaman Pembayaran QRIS'}
+                                                        : 'Tampilkan QRIS di SideOrder'}
                                                 </span>
                                             </button>
                                         ) : null}
@@ -1149,6 +1150,7 @@ export default function OrderStatusPage({
                                                 className={cn(
                                                     'flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-bold transition',
                                                     latestDigitalPayment?.checkout_url ||
+                                                        latestDigitalPayment?.qr_string ||
                                                         paymentPolicy.allow_digital
                                                         ? 'border border-[#E6DFD3] bg-[#F3EFE6] text-[#4A2C18] hover:bg-[#EBE5DC]'
                                                         : 'flex-1 bg-[#C52828] text-white shadow-[0_4px_12px_rgba(197,40,40,0.25)] hover:bg-[#B02222]',

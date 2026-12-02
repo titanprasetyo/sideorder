@@ -95,7 +95,7 @@ function postSignedFcWebhook(mixed $testCase, array $payload, ?string $secret = 
     );
 }
 
-test('customer qris checkout calls fcgateway midtrans create api, redirects to payment_url, and hmac webhook settles order', function () {
+test('customer qris checkout calls fcgateway midtrans create api, redirects to in-app pay page, and hmac webhook settles order', function () {
     $capturedCreatePayload = [];
 
     Http::fake([
@@ -142,7 +142,7 @@ test('customer qris checkout calls fcgateway midtrans create api, redirects to p
         },
     ]);
 
-    // 1. Checkout QRIS (2 cup x Rp 25.000 = Rp 50.000) -> redirect ke payment_url Midtrans Snap FCGateway
+    // 1. Checkout QRIS (2 cup x Rp 25.000 = Rp 50.000) -> tetap di SideOrder (/order/pay/{order_number})
     $checkoutResponse = $this->post(route('order.checkout'), [
         'qr_token' => $this->table->qr_token,
         'customer_name' => 'Budi Santoso',
@@ -152,9 +152,8 @@ test('customer qris checkout calls fcgateway midtrans create api, redirects to p
         ],
     ]);
 
-    $checkoutResponse->assertRedirect('https://pay.fcs.my.id/p/kUYBtP2Z');
-
     $order = Order::where('customer_name', 'Budi Santoso')->firstOrFail();
+    $checkoutResponse->assertRedirect(route('order.pay', ['order_number' => $order->order_number]));
     $payment = Payment::where('order_id', $order->id)->firstOrFail();
 
     expect($order->payment_method)->toBe('qris')
@@ -399,16 +398,17 @@ test('follow-up order via qris only charges unpaid difference and settles full o
         },
     ]);
 
-    $this->post(route('order.checkout'), [
+    $firstCheckout = $this->post(route('order.checkout'), [
         'qr_token' => $this->table->qr_token,
         'customer_name' => 'Siti Followup',
         'payment_method' => 'qris',
         'items' => [
             ['menu_id' => $this->menu->id, 'quantity' => 1, 'selected_option_ids' => []],
         ],
-    ])->assertRedirect('https://pay.fcs.my.id/p/fu1');
+    ]);
 
     $order = Order::where('customer_name', 'Siti Followup')->firstOrFail();
+    $firstCheckout->assertRedirect(route('order.pay', ['order_number' => $order->order_number]));
 
     postSignedFcWebhook($this, [
         'reference_id' => 'FCG-FOLLOWUP-1',
@@ -424,7 +424,7 @@ test('follow-up order via qris only charges unpaid difference and settles full o
         'items' => [
             ['menu_id' => $this->menu->id, 'quantity' => 1, 'selected_option_ids' => []],
         ],
-    ])->assertRedirect('https://pay.fcs.my.id/p/fu2');
+    ])->assertRedirect(route('order.pay', ['order_number' => $order->order_number]));
 
     expect($createPayloads)->toHaveCount(2)
         ->and($createPayloads[1]['amount'])->toBe(25000)
@@ -487,10 +487,10 @@ test('customer can switch cash <-> qris (cancelling pending midtrans order) and 
 
     $order = Order::where('customer_name', 'Dina Switch')->firstOrFail();
 
-    // 2. Pindah ke QRIS -> diarahkan ke payment_url FCGateway Midtrans
+    // 2. Pindah ke QRIS -> tetap di SideOrder (/order/pay/{order_number})
     $this->post(route('order.switch-payment-method', ['order_number' => $order->order_number]), [
         'payment_method' => 'qris',
-    ])->assertRedirect('https://pay.fcs.my.id/p/sw01');
+    ])->assertRedirect(route('order.pay', ['order_number' => $order->order_number]));
 
     expect($order->fresh()->payment_method)->toBe('qris')
         ->and($order->fresh()->payment_gateway)->toBe('fcgateway');
@@ -579,26 +579,28 @@ test('cashier sync automatically detects and settles paid fcgateway qris orders 
         },
     ]);
 
-    $this->post(route('order.checkout'), [
+    $res1 = $this->post(route('order.checkout'), [
         'qr_token' => $this->table->qr_token,
         'customer_name' => 'Yau LivePaid',
         'payment_method' => 'qris',
         'items' => [
             ['menu_id' => $this->menu->id, 'quantity' => 1, 'selected_option_ids' => []],
         ],
-    ])->assertRedirect('https://pay.fcs.my.id/p/auto1');
+    ]);
 
-    $this->post(route('order.checkout'), [
+    $res2 = $this->post(route('order.checkout'), [
         'qr_token' => $this->table->qr_token,
         'customer_name' => 'Old Sandbox404',
         'payment_method' => 'qris',
         'items' => [
             ['menu_id' => $this->menu->id, 'quantity' => 1, 'selected_option_ids' => []],
         ],
-    ])->assertRedirect('https://pay.fcs.my.id/p/auto2');
+    ]);
 
     $paidOrder = Order::where('customer_name', 'Yau LivePaid')->firstOrFail();
     $staleOrder = Order::where('customer_name', 'Old Sandbox404')->firstOrFail();
+    $res1->assertRedirect(route('order.pay', ['order_number' => $paidOrder->order_number]));
+    $res2->assertRedirect(route('order.pay', ['order_number' => $staleOrder->order_number]));
 
     expect($paidOrder->payment_status)->toBe('unpaid')
         ->and($paidOrder->order_status)->toBe('pending');
@@ -745,4 +747,134 @@ test('manual check payment endpoints and artisan sync command settle paid orders
     // Verifikasi Artisan command berjalan mulus
     $this->artisan('payments:sync-fcgateway', ['--force' => true])
         ->assertSuccessful();
+});
+
+test('in-app pay page, lightweight polling, short link, return url (anti-spoofing), and cancel url keep customer inside sideorder', function () {
+    $createdRef = '';
+    $gatewayPaid = false;
+
+    Http::fake([
+        'https://pay.fcs.my.id/api/v1/fc/payments/create' => function (HttpClientRequest $request) use (&$createdRef) {
+            $createdRef = (string) $request->data()['order_id'];
+
+            return Http::response([
+                'status' => 'success',
+                'data' => [
+                    'reference_id' => 'FCG-INAPP-001',
+                    'merchant_order_id' => $createdRef,
+                    'amount' => 25000,
+                    'admin_fee' => 10,
+                    'net_amount' => 24990,
+                    'gateway' => 'MIDTRANS',
+                    'payment_method' => 'QRIS',
+                    'payment_url' => 'https://pay.fcs.my.id/p/InApp77Z',
+                    'upstream_payment_url' => 'https://app.midtrans.com/snap/v4/redirection/token-inapp-001',
+                    'short_code' => 'InApp77Z',
+                    'status' => 'PENDING',
+                    'expired_at' => now('Asia/Jakarta')->addMinutes(30)->toIso8601String(),
+                ],
+            ], 201);
+        },
+        'https://pay.fcs.my.id/api/v1/fc/payments/FCG-INAPP-001/status' => function () use (&$createdRef, &$gatewayPaid) {
+            return Http::response([
+                'status' => 'success',
+                'data' => [
+                    'reference_id' => 'FCG-INAPP-001',
+                    'merchant_order_id' => $createdRef,
+                    'amount' => 25000,
+                    'admin_fee' => 10,
+                    'gateway' => 'MIDTRANS',
+                    'payment_method' => 'QRIS',
+                    'status' => $gatewayPaid ? 'PAID' : 'PENDING',
+                    'paid_at' => $gatewayPaid ? now('Asia/Jakarta')->toIso8601String() : null,
+                ],
+            ], 200);
+        },
+    ]);
+
+    // 1. Checkout QRIS mengarah ke halaman pembayaran internal SideOrder
+    $checkout = $this->post(route('order.checkout'), [
+        'qr_token' => $this->table->qr_token,
+        'customer_name' => 'Raka InApp',
+        'payment_method' => 'qris',
+        'items' => [
+            ['menu_id' => $this->menu->id, 'quantity' => 1, 'selected_option_ids' => []],
+        ],
+    ]);
+
+    $order = Order::where('customer_name', 'Raka InApp')->firstOrFail();
+    $checkout->assertRedirect(route('order.pay', ['order_number' => $order->order_number]))
+        ->assertSessionHas('sideorder_last_payment_order', $order->order_number);
+
+    // 2. Halaman /order/pay/{order_number} merender komponen Inertia customer/pay dengan embed_url Midtrans Snap
+    $this->get(route('order.pay', ['order_number' => $order->order_number]))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('customer/pay')
+            ->where('order.order_number', $order->order_number)
+            ->where('paymentSession.embed_url', 'https://app.midtrans.com/snap/v4/redirection/token-inapp-001')
+            ->where('paymentSession.checkout_url', 'https://pay.fcs.my.id/p/InApp77Z')
+            ->where('paymentSession.short_code', 'InApp77Z')
+        );
+
+    // 3. Custom Payment Link short_code (/p/InApp77Z) otomatis me-redirect ke halaman /order/pay SideOrder
+    $this->get(route('order.payment-shortlink', ['short_code' => 'InApp77Z']))
+        ->assertRedirect(route('order.pay', ['order_number' => $order->order_number]));
+
+    // 4. Endpoint polling ringan melaporkan is_paid = false saat masih PENDING
+    $this->getJson(route('order.payment-status', ['order_number' => $order->order_number]))
+        ->assertOk()
+        ->assertJsonPath('is_paid', false)
+        ->assertJsonPath('payment_status', 'unpaid');
+
+    // 5. Anti-spoofing: mengunjungi /checkout/success saat FCGateway masih PENDING TIDAK melunasi pesanan
+    $this->get(route('checkout.success', ['order_id' => $createdRef]))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('customer/payment-result')
+            ->where('intent', 'success')
+            ->where('resolvedState', 'pending_verification')
+            ->where('order.order_number', $order->order_number)
+        );
+    expect($order->fresh()->payment_status)->toBe('unpaid');
+
+    // 6. Cancel URL (/checkout/cancel) tanpa query param tetap mengenali order lewat session & merender state cancelled
+    $this->get(route('checkout.cancel'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('customer/payment-result')
+            ->where('intent', 'cancel')
+            ->where('resolvedState', 'cancelled')
+            ->where('order.order_number', $order->order_number)
+        );
+
+    // 7. Setelah FCGateway mengonfirmasi PAID -> Return URL /checkout/success memverifikasi & melunasi pesanan!
+    $gatewayPaid = true;
+
+    $this->get(route('checkout.success'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('customer/payment-result')
+            ->where('intent', 'success')
+            ->where('resolvedState', 'paid')
+            ->where('order.order_number', $order->order_number)
+        );
+
+    expect($order->fresh()->payment_status)->toBe('paid')
+        ->and($order->fresh()->order_status)->toBe('processing');
+
+    // 8. Setelah lunas, membuka /order/pay/{order_number} otomatis diarahkan ke halaman tracking /order/status/{order_number}
+    $this->get(route('order.pay', ['order_number' => $order->order_number]))
+        ->assertRedirect(route('order.status', ['order_number' => $order->order_number]));
+
+    // 9. Panel Admin Pengaturan Gateway mengekspos lengkap 4 URL FCGateway
+    $this->actingAs($this->admin)
+        ->get(route('admin.location-settings.edit', ['tab' => 'gateway']))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('gatewayConfig.webhook_endpoint', route('webhooks.fcgateway'))
+            ->where('gatewayConfig.return_url', route('checkout.success'))
+            ->where('gatewayConfig.cancel_url', route('checkout.cancel'))
+            ->has('gatewayConfig.custom_payment_base_domain')
+        );
 });

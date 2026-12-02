@@ -83,7 +83,10 @@ class PaymentService
      *     is_ready: bool,
      *     mode: string,
      *     supported_channels: list<string>,
-     *     webhook_endpoint: string|null
+     *     webhook_endpoint: string|null,
+     *     custom_payment_base_domain: string|null,
+     *     return_url: string|null,
+     *     cancel_url: string|null
      * }
      */
     public function getPublicGatewayConfig(): array
@@ -100,6 +103,9 @@ class PaymentService
                 'mode' => 'manual_only',
                 'supported_channels' => ['CASH'],
                 'webhook_endpoint' => null,
+                'custom_payment_base_domain' => null,
+                'return_url' => null,
+                'cancel_url' => null,
             ];
         }
 
@@ -114,7 +120,115 @@ class PaymentService
             'mode' => strtolower($this->fcGatewayClient->upstreamGateway()),
             'supported_channels' => [$this->fcGatewayClient->paymentMethod(), 'CASH'],
             'webhook_endpoint' => $this->fcGatewayClient->webhookEndpointUrl(),
+            'custom_payment_base_domain' => $this->fcGatewayClient->customPaymentBaseDomain(),
+            'return_url' => $this->fcGatewayClient->returnUrl(),
+            'cancel_url' => $this->fcGatewayClient->cancelUrl(),
         ];
+    }
+
+    /**
+     * Cari record pembayaran FCGateway berdasarkan short_code (mendukung Custom Payment Link Base Domain `/p/{short_code}`).
+     */
+    public function findPaymentByShortCode(string $shortCode): ?Payment
+    {
+        $trimmed = trim($shortCode);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $candidates = Payment::query()
+            ->with('order')
+            ->where('gateway', 'fcgateway')
+            ->where(function ($q) use ($trimmed): void {
+                $q->where('checkout_url', 'like', '%/p/'.$trimmed)
+                    ->orWhere('checkout_url', 'like', '%/p/'.$trimmed.'/%')
+                    ->orWhere('checkout_url', 'like', '%/p/'.$trimmed.'?%')
+                    ->orWhere('payment_reference', $trimmed)
+                    ->orWhere('gateway_transaction_id', $trimmed);
+            })
+            ->latest('id')
+            ->limit(10)
+            ->get();
+
+        foreach ($candidates as $candidate) {
+            if (
+                $candidate->resolveShortCode() === $trimmed
+                || $candidate->payment_reference === $trimmed
+                || $candidate->gateway_transaction_id === $trimmed
+            ) {
+                return $candidate;
+            }
+        }
+
+        // Fallback aman (portabel SQLite & PostgreSQL): cek 50 transaksi FCGateway terbaru di memori bila checkout_url tidak mengandung /p/{short_code}
+        $recent = Payment::query()
+            ->with('order')
+            ->where('gateway', 'fcgateway')
+            ->latest('id')
+            ->limit(50)
+            ->get();
+
+        foreach ($recent as $candidate) {
+            if ($candidate->resolveShortCode() === $trimmed) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Resolusi pesanan dari parameter Return URL / Cancel URL FCGateway atau fallback session terakhir.
+     *
+     * @param  array<string, mixed>  $queryParams
+     */
+    public function findOrderByCallbackParams(array $queryParams, ?string $sessionOrderNumber = null): ?Order
+    {
+        $directOrderNumber = $this->firstNonEmptyScalar([
+            $queryParams['order_number'] ?? null,
+        ]);
+
+        if ($directOrderNumber !== '') {
+            $byNumber = Order::where('order_number', $directOrderNumber)->first();
+            if ($byNumber) {
+                return $byNumber;
+            }
+        }
+
+        $shortCode = $this->firstNonEmptyScalar([
+            $queryParams['short_code'] ?? null,
+            $queryParams['code'] ?? null,
+        ]);
+        if ($shortCode !== '') {
+            $paymentByShort = $this->findPaymentByShortCode($shortCode);
+            if ($paymentByShort?->order) {
+                return $paymentByShort->order;
+            }
+        }
+
+        $incomingOrderId = $this->firstNonEmptyScalar([
+            $queryParams['merchant_order_id'] ?? null,
+            $queryParams['order_id'] ?? null,
+            $queryParams['payment_reference'] ?? null,
+        ]);
+        $incomingRefId = $this->firstNonEmptyScalar([
+            $queryParams['reference_id'] ?? null,
+            $queryParams['transaction_id'] ?? null,
+            $queryParams['id'] ?? null,
+        ]);
+
+        if ($incomingOrderId !== '' || $incomingRefId !== '') {
+            $payment = $this->findFcGatewayPayment($incomingOrderId, $incomingRefId);
+            if ($payment?->order) {
+                return $payment->order;
+            }
+        }
+
+        if ($sessionOrderNumber !== null && trim($sessionOrderNumber) !== '') {
+            return Order::where('order_number', trim($sessionOrderNumber))->first();
+        }
+
+        return null;
     }
 
     /**
@@ -227,6 +341,12 @@ class PaymentService
         $adminFee = isset($data['admin_fee']) && is_numeric($data['admin_fee'])
             ? max(0.0, (float) $data['admin_fee'])
             : 0.0;
+        $qrString = $this->firstNonEmptyScalar([
+            $data['qr_string'] ?? null,
+            $data['dynamic_qris'] ?? null,
+            $data['qris_string'] ?? null,
+            $data['qris_data'] ?? null,
+        ]);
 
         /** @var Payment $createdPayment */
         $createdPayment = DB::transaction(function () use (
@@ -235,6 +355,7 @@ class PaymentService
             $merchantOrderId,
             $referenceId,
             $paymentUrl,
+            $qrString,
             $adminFee,
             $paymentChannel,
             $paymentType,
@@ -264,7 +385,7 @@ class PaymentService
                 'external_id' => $merchantOrderId,
                 'gateway_transaction_id' => $referenceId,
                 'checkout_url' => $paymentUrl,
-                'qr_string' => null,
+                'qr_string' => $qrString !== '' ? $qrString : null,
                 'request_payload' => $requestPayload,
                 'response_payload' => $gatewayResponse['raw'],
                 'expired_at' => $expiredAt,

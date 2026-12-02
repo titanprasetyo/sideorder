@@ -3779,8 +3779,8 @@ export default function CustomerOrder({
                                                 <span>
                                                     {paymentMethod === 'qris'
                                                         ? activeOrder
-                                                            ? `Digabung ke Pesanan #${activeOrder.order_number} (QRIS Midtrans)`
-                                                            : 'Pembayaran QRIS via Midtrans Snap'
+                                                            ? `Digabung ke Pesanan #${activeOrder.order_number} (QRIS In-App)`
+                                                            : 'Pembayaran QRIS Langsung di SideOrder'
                                                         : activeOrder
                                                           ? `Digabung ke Pesanan #${activeOrder.order_number} (Tunai)`
                                                           : 'Pembayaran Tunai di Meja Kasir'}
@@ -3788,7 +3788,7 @@ export default function CustomerOrder({
                                             </div>
                                             <p className="mt-0.5 text-[10px] leading-snug text-[#7C756B]">
                                                 {paymentMethod === 'qris'
-                                                    ? 'Setelah checkout, Anda akan diarahkan ke halaman pembayaran Midtrans Snap QRIS. Begitu pembayaran selesai, status pesanan otomatis menjadi lunas.'
+                                                    ? 'Setelah checkout, layar pembayaran QRIS tampil langsung di dalam SideOrder tanpa berpindah ke situs lain dan otomatis terverifikasi lunas.'
                                                     : 'Setelah kirim, silakan sebutkan nama pemesan di meja kasir untuk menyelesaikan pembayaran.'}
                                             </p>
                                         </div>

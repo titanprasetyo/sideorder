@@ -14,6 +14,7 @@ use App\Models\Menu;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
+use App\Models\Payment;
 use App\Services\Geofencing\LocationAccessService;
 use App\Services\Payments\PaymentService;
 use App\Services\Stock\MenuStockService;
@@ -373,12 +374,15 @@ class OrderController extends Controller
                     $existingOrder = Order::where('order_number', $existingOrderNumber)
                         ->with('latestPayment')
                         ->first();
-                    $existingCheckoutUrl = $existingOrder?->latestPayment?->status === 'pending'
-                        ? $existingOrder->latestPayment->checkout_url
-                        : null;
+                    $hasActivePendingQris = $existingOrder !== null
+                        && $existingOrder->payment_method === 'qris'
+                        && $existingOrder->payment_status !== 'paid'
+                        && $existingOrder->latestPayment?->status === 'pending';
 
-                    if (is_string($existingCheckoutUrl) && $existingCheckoutUrl !== '') {
-                        return Inertia::location($existingCheckoutUrl);
+                    if ($hasActivePendingQris) {
+                        $request->session()->put('sideorder_last_payment_order', $existingOrderNumber);
+
+                        return redirect()->route('order.pay', ['order_number' => $existingOrderNumber]);
                     }
                 }
 
@@ -732,20 +736,20 @@ class OrderController extends Controller
             // Jangan gagalkan checkout jika broadcaster log/driver bermasalah
         }
 
-        // Jika metode pembayaran QRIS aktif: hit FCGateway lalu arahkan pelanggan langsung ke Checkout Page gateway
+        // Jika metode pembayaran QRIS aktif: buat tagihan FCGateway lalu arahkan ke halaman pembayaran in-app SideOrder
         if ($order->payment_method === 'qris' && $allowDigital) {
             $amountDue = $wasAppended ? $order->getUnpaidBalance() : (float) $order->total_amount;
 
             try {
-                $payment = $this->paymentService->createFcGatewayPayment(
+                $this->paymentService->createFcGatewayPayment(
                     $order,
                     $amountDue,
                     $wasAppended ? 'additional' : 'initial',
                 );
 
-                if (is_string($payment->checkout_url) && $payment->checkout_url !== '') {
-                    return Inertia::location($payment->checkout_url);
-                }
+                $request->session()->put('sideorder_last_payment_order', $order->order_number);
+
+                return redirect()->route('order.pay', ['order_number' => $order->order_number]);
             } catch (PaymentGatewayException $e) {
                 return redirect()
                     ->route('order.status', ['order_number' => $order->order_number])
@@ -754,6 +758,117 @@ class OrderController extends Controller
         }
 
         return redirect()->route('order.status', ['order_number' => $order->order_number]);
+    }
+
+    /**
+     * Halaman pembayaran QRIS in-app SideOrder (pelanggan tetap berada di UI SideOrder tanpa terlempar ke situs FCGateway).
+     */
+    public function pay(Request $request, string $order_number): Response|RedirectResponse
+    {
+        $order = Order::where('order_number', $order_number)
+            ->with([
+                'table',
+                'items.options',
+                'items.rejectedByUser:id,name',
+                'items.servedByUser:id,name',
+                'latestPayment',
+                'payments:id,order_id,payment_reference,gateway,method,channel,type,amount,settled_amount,fee_amount,status,gateway_transaction_id,checkout_url,qr_string,response_payload,expired_at,paid_at',
+            ])
+            ->firstOrFail();
+
+        $order = $this->paymentService->syncPaymentStatus($order);
+
+        $isFullySettled = $order->payment_status === 'paid'
+            && $order->getUnpaidBalance() <= 0.01
+            && ! $order->hasUnpaidActiveItems();
+
+        if (
+            $isFullySettled
+            || in_array($order->order_status, ['completed', 'cancelled'], true)
+            || $order->payment_method !== 'qris'
+        ) {
+            return redirect()->route('order.status', ['order_number' => $order->order_number]);
+        }
+
+        $request->session()->put('sideorder_last_payment_order', $order->order_number);
+
+        $setting = CafeSetting::current();
+        $latestDigitalPayment = $this->resolveLatestDigitalPayment($order);
+
+        return Inertia::render('customer/pay', [
+            'order' => $order,
+            'paymentSession' => $latestDigitalPayment?->toCustomerPaymentPayload(),
+            'paymentGateway' => $this->paymentService->getPublicGatewayConfig(),
+            'paymentPolicy' => [
+                'allow_cash' => (bool) $setting->allow_cash_payment,
+                'allow_digital' => $this->paymentService->isDigitalPaymentEnabled($setting),
+                'expiry_minutes' => (int) ($setting->payment_expiry_minutes ?: CafeSetting::DEFAULT_PAYMENT_EXPIRY_MINUTES),
+            ],
+        ]);
+    }
+
+    /**
+     * Endpoint polling status pembayaran super ringan (JSON) untuk halaman bayar in-app & halaman hasil pembayaran.
+     */
+    public function paymentStatus(Request $request, string $order_number): JsonResponse
+    {
+        $order = Order::where('order_number', $order_number)
+            ->with(['latestPayment', 'payments', 'items'])
+            ->firstOrFail();
+
+        $order = $this->paymentService->syncPaymentStatus($order);
+
+        $isFullyPaid = $order->payment_status === 'paid'
+            && $order->getUnpaidBalance() <= 0.01
+            && ! $order->hasUnpaidActiveItems();
+        $latestDigitalPayment = $this->resolveLatestDigitalPayment($order);
+
+        return response()->json([
+            'order_number' => $order->order_number,
+            'order_status' => $order->order_status,
+            'payment_status' => $order->payment_status,
+            'payment_method' => $order->payment_method,
+            'settled_amount' => $order->getSettledAmount(),
+            'unpaid_balance' => $order->getUnpaidBalance(),
+            'is_paid' => $isFullyPaid,
+            'latest_payment' => $latestDigitalPayment?->toCustomerPaymentPayload(),
+            'synced_at' => now('Asia/Jakarta')->toIso8601String(),
+        ]);
+    }
+
+    /**
+     * Return URL resmi FCGateway (Redirect Pembayaran Sukses: GET /checkout/success).
+     * Selalu memverifikasi status pembayaran server-to-server ke FCGateway sebelum menyatakan LUNAS.
+     */
+    public function paymentSuccess(Request $request): Response
+    {
+        return $this->renderGatewayResultPage($request, 'success');
+    }
+
+    /**
+     * Cancel URL resmi FCGateway (Redirect Pembayaran Batal/Gagal: GET /checkout/cancel).
+     * Tetap memeriksa status aktual di FCGateway untuk mencegah false-cancel bila transaksi sebenarnya telah lunas.
+     */
+    public function paymentCancel(Request $request): Response
+    {
+        return $this->renderGatewayResultPage($request, 'cancel');
+    }
+
+    /**
+     * Handler Custom Payment Link Base Domain (GET /p/{short_code}) agar link pembayaran pendek
+     * langsung membuka halaman pembayaran in-app SideOrder.
+     */
+    public function resolveShortLink(Request $request, string $short_code): RedirectResponse
+    {
+        $payment = $this->paymentService->findPaymentByShortCode($short_code);
+        if (! $payment || ! $payment->order) {
+            abort(404, 'Tautan pembayaran tidak ditemukan.');
+        }
+
+        $order = $payment->order;
+        $request->session()->put('sideorder_last_payment_order', $order->order_number);
+
+        return redirect()->route('order.pay', ['order_number' => $order->order_number]);
     }
 
     /**
@@ -769,16 +884,18 @@ class OrderController extends Controller
                 'items.servedByUser:id,name',
                 'statusHistories',
                 'latestPayment',
-                'payments:id,order_id,payment_reference,gateway,method,channel,type,amount,settled_amount,status,checkout_url,qr_string,expired_at,paid_at',
+                'payments:id,order_id,payment_reference,gateway,method,channel,type,amount,settled_amount,fee_amount,status,gateway_transaction_id,checkout_url,qr_string,response_payload,expired_at,paid_at',
             ])
             ->firstOrFail();
 
         $order = $this->paymentService->syncPaymentStatus($order);
 
         $setting = CafeSetting::current();
+        $latestDigitalPayment = $this->resolveLatestDigitalPayment($order);
 
         return Inertia::render('customer/status', [
             'order' => $order,
+            'paymentSession' => $latestDigitalPayment?->toCustomerPaymentPayload(),
             'paymentGateway' => $this->paymentService->getPublicGatewayConfig(),
             'paymentPolicy' => [
                 'allow_cash' => (bool) $setting->allow_cash_payment,
@@ -913,10 +1030,11 @@ class OrderController extends Controller
                 $payment = $this->paymentService->createFcGatewayPayment($order);
                 $createdCheckoutUrl = $payment->checkout_url;
                 $createdPaymentRef = $payment->payment_reference;
+                $request->session()->put('sideorder_last_payment_order', $order->order_number);
                 $order->refresh();
             }
         } catch (PaymentGatewayException $e) {
-            if ($request->wantsJson()) {
+            if ($request->wantsJson() && ! $request->header('X-Inertia')) {
                 return response()->json([
                     'success' => false,
                     'message' => $e->getMessage(),
@@ -931,7 +1049,7 @@ class OrderController extends Controller
         } catch (\Throwable) {
         }
 
-        if ($request->wantsJson()) {
+        if ($request->wantsJson() && ! $request->header('X-Inertia')) {
             return response()->json([
                 'success' => true,
                 'payment_method' => $order->payment_method,
@@ -939,13 +1057,135 @@ class OrderController extends Controller
                 'payment_channel' => $order->payment_channel,
                 'payment_reference' => $createdPaymentRef,
                 'checkout_url' => $createdCheckoutUrl,
+                'pay_url' => $method === 'qris'
+                    ? route('order.pay', ['order_number' => $order->order_number])
+                    : route('order.status', ['order_number' => $order->order_number]),
             ]);
         }
 
-        if ($method === 'qris' && is_string($createdCheckoutUrl) && $createdCheckoutUrl !== '') {
-            return Inertia::location($createdCheckoutUrl);
+        if ($method === 'qris') {
+            return redirect()->route('order.pay', ['order_number' => $order->order_number]);
         }
 
-        return back()->with('success', 'Metode pembayaran diperbarui.');
+        return redirect()
+            ->route('order.status', ['order_number' => $order->order_number])
+            ->with('success', 'Metode pembayaran dialihkan ke Tunai di Kasir.');
+    }
+
+    /**
+     * Render halaman hasil pembayaran terpadu untuk Return URL (/checkout/success) dan Cancel URL (/checkout/cancel).
+     */
+    private function renderGatewayResultPage(Request $request, string $intent): Response
+    {
+        $sessionOrderNumber = $request->session()->get('sideorder_last_payment_order');
+        $order = $this->paymentService->findOrderByCallbackParams(
+            $request->query(),
+            is_string($sessionOrderNumber) ? $sessionOrderNumber : null,
+        );
+
+        $setting = CafeSetting::current();
+        $paymentPolicy = [
+            'allow_cash' => (bool) $setting->allow_cash_payment,
+            'allow_digital' => $this->paymentService->isDigitalPaymentEnabled($setting),
+            'expiry_minutes' => (int) ($setting->payment_expiry_minutes ?: CafeSetting::DEFAULT_PAYMENT_EXPIRY_MINUTES),
+        ];
+
+        if (! $order) {
+            return Inertia::render('customer/payment-result', [
+                'intent' => $intent,
+                'resolvedState' => 'not_found',
+                'statusMessage' => $intent === 'success'
+                    ? 'Kami sedang mencari data pesanan terakhir Anda di perangkat ini.'
+                    : 'Sesi pembayaran sebelumnya tidak ditemukan atau sudah berakhir.',
+                'order' => null,
+                'paymentSession' => null,
+                'paymentGateway' => $this->paymentService->getPublicGatewayConfig(),
+                'paymentPolicy' => $paymentPolicy,
+            ]);
+        }
+
+        $statusMessage = null;
+        $isAlreadyFullyPaid = $order->payment_status === 'paid'
+            && $order->getUnpaidBalance() <= 0.01
+            && ! $order->hasUnpaidActiveItems();
+
+        if (! $isAlreadyFullyPaid && $order->order_status !== 'cancelled') {
+            $check = $this->paymentService->forceCheckOrderPaymentStatus($order);
+            $order = $check['order'];
+            $statusMessage = $check['message'];
+        } else {
+            $order = $order->fresh([
+                'table',
+                'items.options',
+                'items.rejectedByUser:id,name',
+                'items.servedByUser:id,name',
+                'statusHistories',
+                'latestPayment',
+                'payments:id,order_id,payment_reference,gateway,method,channel,type,amount,settled_amount,fee_amount,status,gateway_transaction_id,checkout_url,qr_string,response_payload,expired_at,paid_at',
+            ]) ?? $order;
+        }
+
+        $isFullyPaid = $order->payment_status === 'paid'
+            && $order->getUnpaidBalance() <= 0.01
+            && ! $order->hasUnpaidActiveItems();
+        $latestDigitalPayment = $this->resolveLatestDigitalPayment($order);
+
+        if ($isFullyPaid) {
+            $resolvedState = 'paid';
+            $statusMessage = $statusMessage ?: "Pembayaran QRIS untuk Pesanan #{$order->order_number} terkonfirmasi LUNAS!";
+        } elseif ($order->order_status === 'cancelled') {
+            $resolvedState = 'failed';
+            $statusMessage = "Pesanan #{$order->order_number} telah dibatalkan.";
+        } elseif ($latestDigitalPayment && ($latestDigitalPayment->status === 'expired' || ($latestDigitalPayment->status === 'pending' && $latestDigitalPayment->isExpiredOrFailed()))) {
+            $resolvedState = 'expired';
+            $statusMessage = $statusMessage ?: 'Batas waktu pembayaran QRIS telah berakhir.';
+        } elseif ($latestDigitalPayment && $latestDigitalPayment->status === 'failed') {
+            $resolvedState = 'failed';
+            $statusMessage = $statusMessage ?: 'Transaksi pembayaran QRIS ditolak atau dibatalkan.';
+        } elseif ($intent === 'cancel') {
+            $resolvedState = 'cancelled';
+            $statusMessage = 'Pembayaran QRIS belum diselesaikan. Pesanan Anda tetap tersimpan dan dapat dilanjutkan kapan saja.';
+        } else {
+            $resolvedState = 'pending_verification';
+            $statusMessage = $statusMessage ?: 'Pembayaran sedang diverifikasi ke server FCGateway. Mohon tunggu beberapa detik...';
+        }
+
+        return Inertia::render('customer/payment-result', [
+            'intent' => $intent,
+            'resolvedState' => $resolvedState,
+            'statusMessage' => $statusMessage,
+            'order' => $order,
+            'paymentSession' => $latestDigitalPayment?->toCustomerPaymentPayload(),
+            'paymentGateway' => $this->paymentService->getPublicGatewayConfig(),
+            'paymentPolicy' => $paymentPolicy,
+        ]);
+    }
+
+    /**
+     * Ambil transaksi pembayaran digital terbaru pada sebuah pesanan (prioritas pending, lalu latest non-cash).
+     */
+    private function resolveLatestDigitalPayment(Order $order): ?Payment
+    {
+        if ($order->relationLoaded('payments') && $order->payments->isNotEmpty()) {
+            $pendingDigital = $order->payments
+                ->first(fn (Payment $p): bool => $p->method !== 'cash' && $p->status === 'pending');
+
+            if ($pendingDigital instanceof Payment) {
+                return $pendingDigital;
+            }
+
+            $anyDigital = $order->payments
+                ->first(fn (Payment $p): bool => $p->method !== 'cash');
+
+            if ($anyDigital instanceof Payment) {
+                return $anyDigital;
+            }
+        }
+
+        if ($order->latestPayment && $order->latestPayment->method !== 'cash') {
+            return $order->latestPayment;
+        }
+
+        return null;
     }
 }
