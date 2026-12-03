@@ -402,36 +402,6 @@ export default function InAppPaymentPanel({
                         />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
-                        <button
-                            type="button"
-                            onClick={handleReloadFrame}
-                            className="inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#E6DFD3] bg-white px-3 text-[12.5px] font-bold text-[#4A2C18] transition hover:bg-[#F3EFE6]"
-                        >
-                            <ArrowClockwise
-                                weight="bold"
-                                className="size-4 shrink-0"
-                            />
-                            <span>Muat Ulang</span>
-                        </button>
-                        {externalFallbackUrl ? (
-                            <a
-                                href={externalFallbackUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#C52828]/30 bg-[#FFF8F7] px-3 text-[12.5px] font-bold text-[#C52828] transition hover:bg-[#FDECEB]"
-                            >
-                                <ArrowSquareOut
-                                    weight="bold"
-                                    className="size-4 shrink-0"
-                                />
-                                <span>Layar Penuh</span>
-                            </a>
-                        ) : (
-                            <span />
-                        )}
-                    </div>
-
                     <p className="flex items-start justify-center gap-1.5 text-center text-[11.5px] leading-snug text-[#6E6A64]">
                         <ShieldCheck
                             weight="fill"

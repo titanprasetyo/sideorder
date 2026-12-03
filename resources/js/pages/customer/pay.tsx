@@ -865,7 +865,7 @@ export default function CustomerPayPage({
                                         />
 
                                         {/* Live Status Monitor & Quick Controls */}
-                                        <div className="space-y-2.5">
+                                        <div className="space-y-3">
                                             <div className="flex items-center justify-center gap-2 rounded-xl border border-[#EBE5DC] bg-[#F3EFE6] px-3.5 py-3 text-center text-[12px] leading-snug font-medium text-[#5E5850]">
                                                 <ArrowsClockwise
                                                     weight="bold"
@@ -876,34 +876,6 @@ export default function CustomerPayPage({
                                                     dicek otomatis
                                                 </span>
                                             </div>
-
-                                            <button
-                                                type="button"
-                                                disabled={isCheckingPayment}
-                                                onClick={() =>
-                                                    void handleCheckPaymentStatus(
-                                                        false,
-                                                    )
-                                                }
-                                                className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-[14px] font-bold text-white shadow-[0_6px_16px_rgba(5,150,105,0.25)] transition hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-wait disabled:opacity-70"
-                                            >
-                                                {isCheckingPayment ? (
-                                                    <ArrowsClockwise
-                                                        weight="bold"
-                                                        className="size-4.5 shrink-0 animate-spin"
-                                                    />
-                                                ) : (
-                                                    <CheckCircle
-                                                        weight="bold"
-                                                        className="size-4.5 shrink-0"
-                                                    />
-                                                )}
-                                                <span>
-                                                    {isCheckingPayment
-                                                        ? 'Mengecek pembayaran...'
-                                                        : 'Saya Sudah Bayar'}
-                                                </span>
-                                            </button>
 
                                             {paymentPolicy.allow_cash && (
                                                 <button
